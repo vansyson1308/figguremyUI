@@ -93,8 +93,8 @@ const EXAMPLES: [Example; 3] = [
             ("Button", false, false),
             ("FilterChip", false, false),
             ("Toggle", false, false),
-            ("KpiCard", false, false),
             ("StockRow", false, false),
+            ("KpiFigure", false, false),
         ],
         end_states: &[],
         states: &[
@@ -270,8 +270,12 @@ fn each_example_passes_its_flow_check_scenarios_and_design_check() {
                 (d["id"].as_str().unwrap().to_string(), d["status"].as_str().unwrap().to_string(), who)
             })
             .collect();
-        let want: Vec<(String, String, String)> =
+        let mut want: Vec<(String, String, String)> =
             ["D1", "D2", "D3"].iter().map(|d| (d.to_string(), "accepted".to_string(), format!("{BUILDER} · accepted by user"))).collect();
+        // The dashboard's list-first layout: nobody has reviewed it, so it is still a proposal.
+        if e.file == "pantry-dashboard" {
+            want.push(("D4".into(), "proposed".into(), format!("{BUILDER} · accepted by nobody")));
+        }
         assert_eq!(decisions, want, "{}: decisions", e.file);
         let assumptions: Vec<(String, String)> = ctx["assumptions"]
             .as_array()
@@ -409,14 +413,12 @@ fn the_dashboard_holds_its_layout_at_five_widths_in_every_state() {
     let dash = named(&mut c, "Pantry dashboard");
     let list = named(&mut c, "Low stock");
     let side = named(&mut c, "Side panel");
-    let kpis: Vec<Value> = ["Items in stock", "Low on stock", "Families served this week", "Volunteers on shift today"]
-        .iter()
-        .map(|k| named(&mut c, &format!("KPI {k}")))
-        .collect();
+    let kpis: Vec<Value> =
+        ["Items in stock", "Families served this week", "Volunteers on shift today"].iter().map(|k| named(&mut c, &format!("KPI {k}"))).collect();
     let shots = shots_dir();
-    // (width, KPI cards per row, side panel under the list)
-    // 1024: four across, not three and a lone fourth (QC2-03).
-    for (width, per_row, stacked) in [(360.0, 1, true), (768.0, 2, false), (1440.0, 4, false), (1100.0, 4, false), (1024.0, 4, false)] {
+    // (width, figures per row, side panel under the list)
+    // All in one row or all in one column: never two and a lone third (QC2-03).
+    for (width, per_row, stacked) in [(360.0, 1, true), (768.0, 3, false), (1440.0, 3, false), (1100.0, 3, false), (1024.0, 3, false)] {
         for status in ["loading", "ready", "empty", "error"] {
             dashboard_state(&mut c, status);
             c.ok("set_properties", json!({"ids": [dash], "props": {"width": width}}));
@@ -431,7 +433,7 @@ fn the_dashboard_holds_its_layout_at_five_widths_in_every_state() {
         }
         let rows: Vec<f64> = kpis.clone().iter().map(|k| bounds(&mut c, k).1).collect();
         let first_row = rows.iter().filter(|y| (**y - rows[0]).abs() < 0.5).count();
-        assert_eq!(first_row, per_row, "{width} px: KPI cards on the first row ({rows:?})");
+        assert_eq!(first_row, per_row, "{width} px: figures on the first row ({rows:?})");
         let (lx, ly, lw, lh) = bounds(&mut c, &list);
         let (sx, sy, sw, _) = bounds(&mut c, &side);
         if stacked {
@@ -604,9 +606,9 @@ fn the_prototype_answers_of_each_example_stay_what_they_were() {
         ("signup-flow", "proto.check", 0x26f4_2fcd_e95f_fa39, 9101),
         ("signup-flow", "proto.scenario.run", 0x73ad_48c9_3ccc_e7f3, 15289),
         ("signup-flow", "proto.state.list", 0x8e40_38b0_2faf_4f2b, 1619),
-        ("pantry-dashboard", "proto.check", 0x80d8_5076_1d0b_bc64, 17742),
-        ("pantry-dashboard", "proto.scenario.run", 0x6570_e4fd_94d0_a6d4, 11565),
-        ("pantry-dashboard", "proto.state.list", 0xe568_cadf_5ab8_5871, 1628),
+        ("pantry-dashboard", "proto.check", 0x5c23_3b04_c984_7f79, 19011),
+        ("pantry-dashboard", "proto.scenario.run", 0xc6a8_4a56_82d0_a137, 11541),
+        ("pantry-dashboard", "proto.state.list", 0x21fd_68d5_6242_7b23, 1628),
         ("bike-repair-booking", "proto.check", 0x2a9e_845f_863b_6cca, 10461),
         ("bike-repair-booking", "proto.scenario.run", 0xfe7e_3a1f_d012_983a, 15934),
         ("bike-repair-booking", "proto.state.list", 0x4e3e_fd83_116e_e514, 1257),

@@ -311,9 +311,10 @@ class Builder:
         if r.get("status") == "proposed":
             self.proposed_end_states.append(frame)
 
-    def decision(self, **kw):
+    def decision(self, wait=False, **kw):
+        """`wait`: nobody has reviewed it, so accept_as_maintainer() leaves it a proposal."""
         r = self.m.run("design.decision.add", kw)
-        if r.get("status") == "proposed":
+        if r.get("status") == "proposed" and not wait:
             self.proposed_decisions.append(r["id"])
         return r["id"]
 
@@ -892,16 +893,25 @@ NB = "\u00a0"  # a no-break space keeps a number with its unit
 LONG_ITEM = ("Rolled oats, wholegrain, 1" + NB + "kg bags (donated in bulk by the Riverside Bakery co-op; repack into 500" + NB
              + "g portions before shelving)")
 LOW_STOCK = [
-    # (name in the list, short name for the detail, left, usual, next delivery)
-    (LONG_ITEM, "Rolled oats, wholegrain", "4 bags left", "Usually 30 bags", "Next delivery: Thursday morning"),
-    ("Tinned chickpeas, 400" + NB + "g", "Tinned chickpeas", "7 tins left", "Usually 60 tins", "Next delivery: none booked"),
-    ("Long-life milk, 1" + NB + "L", "Long-life milk", "5 cartons left", "Usually 40 cartons", "Next delivery: Friday afternoon"),
-    ("Nappies, size" + NB + "4", "Nappies, size" + NB + "4", "3 packs left", "Usually 12 packs", "Next delivery: none booked"),
-    ("Rice, 2" + NB + "kg", "Rice, 2" + NB + "kg", "6 bags left", "Usually 25 bags", "Next delivery: Thursday morning"),
+    # (name in the list, short name for the detail, left, usual, unit, next delivery), the smallest share left first
+    ("Tinned chickpeas, 400" + NB + "g", "Tinned chickpeas", 7, 60, "tins", "Next delivery: none booked"),
+    ("Long-life milk, 1" + NB + "L", "Long-life milk", 5, 40, "cartons", "Next delivery: Friday afternoon"),
+    (LONG_ITEM, "Rolled oats, wholegrain", 4, 30, "bags", "Next delivery: Thursday morning"),
+    ("Rice, 2" + NB + "kg", "Rice, 2" + NB + "kg", 6, 25, "bags", "Next delivery: Thursday morning"),
+    ("Nappies, size" + NB + "4", "Nappies, size" + NB + "4", 3, 12, "packs", "Next delivery: none booked"),
 ]
+
+
+def item_left(item):
+    return "%d %s left" % (item[2], item[4])
+
+
+def item_usual(item):
+    return "Usually %d %s" % (item[3], item[4])
+
+
 KPIS = [
     ("Items in stock", "412", "across 58 products"),
-    ("Low on stock", "5", "below a week's need"),
     ("Families served this week", "138", "up 9 on last week"),
     ("Volunteers on shift today", "6", "2 more needed at 4 pm"),
 ]
@@ -911,6 +921,10 @@ KPI_LOADING = "—"
 # dashboard grows tall at phone width; frames read top to bottom, so it stays first).
 COMPONENTS_X = 2060
 COMPONENTS_Y = 520
+
+
+# How long the bar beside a count is when the shelf is as full as usual.
+LEVEL = 72
 
 
 def pantry_dashboard(b):
@@ -930,15 +944,17 @@ def pantry_dashboard(b):
         ("fail_switch", "string", "No"),
         ("updated_text", "string", "Syncing with the stock sheet…"),
         ("detail_name", "string", LOW_STOCK[0][1]),
-        ("detail_left", "string", LOW_STOCK[0][2]),
-        ("detail_usual", "string", LOW_STOCK[0][3]),
-        ("detail_next", "string", LOW_STOCK[0][4]),
-    ] + [("kpi_%d" % n, "string", KPI_LOADING) for n in range(1, len(KPIS) + 1)])
+        ("detail_left", "string", item_left(LOW_STOCK[0])),
+        ("detail_usual", "string", item_usual(LOW_STOCK[0])),
+        ("detail_next", "string", LOW_STOCK[0][5]),
+    ] + [("row_%d" % n, "string", "No") for n in range(1, len(LOW_STOCK) + 1)] + [("kpi_%d" % n, "string", KPI_LOADING) for n in range(1, len(KPIS) + 1)])
     m.run("proto.settings", {"device": "Desktop"})
 
     # Components, under the dashboard.
     button, _ = make_button(b, COMPONENTS_X, COMPONENTS_Y, hug=True)
-    chip, _ = make_chip(b, COMPONENTS_X + 600, COMPONENTS_Y, name="FilterChip", width=170)
+    chip, chips = make_chip(b, COMPONENTS_X + 600, COMPONENTS_Y, name="FilterChip", width=170)
+    for c in chips.values():
+        b.set(b.child(c, "label"), {"sizingH": "fill", "textAutoResize": "height", "textAlign": "center"})
 
     def toggle(on):
         def build(vname, cx, cy):
@@ -947,29 +963,47 @@ def pantry_dashboard(b):
             track = b.frame(f, "Track", layout="horizontal", padding=[2, 2, 2, 2], fill="accent" if on else "border", radius=10,
                             w=36, h=20, align="max" if on else "min", cross="center")
             b.frame(track, "Knob", fill="surface", radius=8, w=16, h=16)
-            b.text(f, "Toggle", "Label", "text", name="label")
+            b.text(f, "Toggle", "Label", "text", name="label", fill_width=True)
             return f
         return build
 
     switch, _ = b.variant_set("Toggle", COMPONENTS_X + 1100, COMPONENTS_Y, [("On=No", toggle(False)), ("On=Yes", toggle(True))])
 
-    kpi_main = b.frame(name="KpiCard", layout="vertical", gap=4, padding=[20, 20, 20, 20], fill="surface", stroke="divider",
-                       radius=12, w=240, h=120, x=COMPONENTS_X, y=COMPONENTS_Y + 160, sizing=("fixed", "hug"))
-    b.text(kpi_main, "Label", "Caption", "muted", name="label", fill_width=True)
-    b.text(kpi_main, "0", "Display", "text", name="value", fill_width=True)
-    b.text(kpi_main, "Note", "Caption", "muted", name="note", fill_width=True)
+    # A figure stands on the page, under a hairline: the panel is kept for what is acted on, the list.
+    kpi_main = b.frame(name="KpiFigure", layout="vertical", gap=12, w=240, h=100, x=COMPONENTS_X, y=COMPONENTS_Y + 160,
+                       sizing=("fixed", "hug"))
+    b.frame(kpi_main, "hairline", fill="divider", h=1, sizing=("fill", "fixed"))
+    kpi_text = b.frame(kpi_main, "Figure", layout="vertical", gap=2, sizing=("fill", "hug"))
+    b.text(kpi_text, "Label", "Caption", "muted", name="label", fill_width=True)
+    b.text(kpi_text, "0", "Title", "text", name="value", fill_width=True)
+    b.text(kpi_text, "Note", "Caption", "muted", name="note", fill_width=True)
     kpi = m.run("component.create", {"ids": [kpi_main]})["id"]
 
-    row_main = b.frame(name="StockRow", layout="horizontal", gap=12, padding=[12, 12, 12, 12], fill="surface", radius=8,
-                       w=640, h=48, x=COMPONENTS_X + 320, y=COMPONENTS_Y + 160, cross="center", wrap=True, cross_gap=4, sizing=("fixed", "hug"),
-                       extra={"minHeight": 48})
-    b.text(row_main, "Item", "Body", "text", name="name", fill_width=True, extra={"minWidth": 160})
-    status = b.frame(row_main, "Status", layout="horizontal", gap=8, cross="center", sizing=("hug", "hug"))
-    b.text(status, "0 left", "Label", "text", name="left")
-    badge = b.frame(status, "Badge", layout="horizontal", padding=[4, 10, 4, 10], fill="warn_soft", radius=12,
-                    sizing=("hug", "hug"))
-    b.text(badge, "Low", "Caption", "warn", name="badge", extra={"fontStyle": "SemiBold"})
-    row = m.run("component.create", {"ids": [row_main]})["id"]
+    def stock_row(picked):
+        """StockRow: Selected=No|Yes. The number ends and its unit starts at the same place in every
+        row, so counts are read down; a bar at the edge marks the row last opened."""
+
+        def build(vname, cx, cy):
+            f = b.frame(name=vname, layout="horizontal", w=640, h=52, x=cx, y=cy, fill="accent_soft" if picked else "surface",
+                        sizing=("fixed", "hug"), extra={"minHeight": 52})
+            body = b.frame(f, "body", layout="horizontal", gap=12, padding=[14, 12, 14, 16], cross="center", wrap=True, cross_gap=6,
+                           sizing=("fill", "hug"))
+            b.text(body, "Item", "Body", "text", name="name", fill_width=True, extra={"minWidth": 160})
+            count = b.frame(body, "Count", layout="horizontal", gap=6, cross="center", sizing=("hug", "hug"))
+            number = b.frame(count, "number", layout="horizontal", align="max", w=28, h=24, sizing=("hug", "hug"), extra={"minWidth": 28})
+            b.text(number, "0", "Heading", "text", name="left")
+            unit = b.frame(count, "unit", layout="horizontal", w=96, h=18, sizing=("hug", "hug"), extra={"minWidth": 96})
+            b.text(unit, "of 0", "Caption", "muted", name="usual")
+            level = b.frame(body, "Level", fill="disabled", radius=3, w=LEVEL, h=6, clip=True)
+            b.frame(level, "level left", fill="warn", radius=3, w=LEVEL / 4, h=6, x=0, y=0)
+            # Out of the flow and held by the row's top and bottom, so it is as tall as the row.
+            mark = b.frame(f, "mark", fill="accent" if picked else None, w=4, h=52, x=0, y=0)
+            b.set(mark, {"absolute": True, "constraints": {"horizontal": "left", "vertical": "topBottom"}})
+            b.set(mark, {"x": 0, "y": 0})
+            return f
+        return build
+
+    row, _ = b.variant_set("StockRow", COMPONENTS_X + 320, COMPONENTS_Y + 160, [("Selected=No", stock_row(False)), ("Selected=Yes", stock_row(True))])
 
     def btn(parent, label, name):
         i = b.instance(button, parent, name=name)
@@ -981,23 +1015,11 @@ def pantry_dashboard(b):
                    x=0, y=0, sizing=("fixed", "hug"), clip=True, extra={"minHeight": 900})
     header = b.frame(dash, "Header", layout="horizontal", gap=16, wrap=True, cross_gap=12, cross="center",
                      sizing=("fill", "hug"))
-    titles = b.frame(header, "Titles", layout="vertical", gap=4, sizing=("fill", "hug"), extra={"minWidth": 280})
-    b.text(titles, "Community pantry stock", "Display", "text", name="Title", fill_width=True)
-    b.text(titles, "Hillside Community Pantry (fictional) · simulated data, no backend", "Caption", "muted", name="Subtitle",
-           fill_width=True)
+    titles = b.frame(header, "Titles", layout="vertical", gap=4, sizing=("fill", "hug"), extra={"minWidth": 240})
+    b.text(titles, "Community pantry stock", "Title", "text", name="Title", fill_width=True)
     updated = b.text(titles, "Syncing with the stock sheet…", "Caption", "muted", name="Updated", fill_width=True)
     b.bind(updated, "characters", "updated_text")
-    actions = b.frame(header, "Actions", layout="horizontal", gap=8, wrap=True, cross_gap=8, cross="center", align="max",
-                      sizing=("fill", "hug"), extra={"minWidth": 280})
-    # At least as wide as drawn, wider when its label needs it.
-    filt = b.instance(chip, actions, name="Only out of stock", sizing=("hug", "hug"))
-    b.set(filt, {"minWidth": 170})
-    b.override(filt, "label", "Only out of stock")
-    b.bind(filt, "componentProperties/Selected", "filter_chip")
-    fail = b.instance(switch, actions, name="Simulate a failed sync")
-    b.override(fail, "label", "Simulate a failed sync")
-    b.bind(fail, "componentProperties/On", "fail_switch")
-    refresh = btn(actions, "Refresh", "Refresh")
+    refresh = btn(header, "Refresh", "Refresh")
 
     banner = b.frame(dash, "Error banner", layout="horizontal", gap=12, wrap=True, cross_gap=8, padding=[12, 16, 12, 16],
                      fill="danger_soft", radius=12, cross="center", sizing=("fill", "hug"))
@@ -1006,38 +1028,34 @@ def pantry_dashboard(b):
     retry = btn(banner, "Retry", "Retry")
     b.bind(banner, "visible", "is_error")
 
-    kpis = b.frame(dash, "KPIs", layout="horizontal", gap=16, wrap=True, cross_gap=16, sizing=("fill", "hug"))
-    kpi_values = []
-    for n, (label, value, note) in enumerate(KPIS, start=1):
-        i = b.instance(kpi, kpis, name="KPI " + label, sizing=("fill", "hug"))
-        # 226: four across from 1024 px (4 × 226 + 3 gaps of 16 fit in 1024 less the padding),
-        # two at 768 (three don't fit), one at 360 (QC2-03: 240 gave 3 + 1 at 1024).
-        b.set(i, {"minWidth": 226})
-        b.override(i, "label", label)
-        b.override(i, "value", value)
-        b.override(i, "note", note)
-        # A placeholder while the count loads, the number once it has.
-        v = b.child(i, "value")
-        b.bind(v, "characters", "kpi_%d" % n)
-        kpi_values.append(v)
-
     main = b.frame(dash, "Main", layout="horizontal", gap=24, wrap=True, cross_gap=24, sizing=("fill", "hug"))
-    content = b.frame(main, "Low stock", layout="vertical", gap=12, padding=[20, 20, 20, 20], fill="surface", radius=12,
+    content = b.frame(main, "Low stock", layout="vertical", gap=12, padding=[20, 20, 20, 20], fill="surface", radius=8,
                       sizing=("fill", "hug"), extra={"minWidth": 280})
-    b.text(content, "Low on stock", "Heading", "text", name="Heading", fill_width=True)
-    b.text(content, "Below a week's need at the current pace. Select a row for details.", "Caption", "muted", name="Hint",
+    top = b.frame(content, "List heading", layout="horizontal", gap=12, wrap=True, cross_gap=8, cross="center", sizing=("fill", "hug"))
+    words = b.frame(top, "Words", layout="vertical", gap=2, sizing=("fill", "hug"), extra={"minWidth": 200})
+    b.text(words, "Low on stock", "Heading", "text", name="Heading", fill_width=True)
+    b.text(words, "Below a week's need, the emptiest shelf first. Select a row for details.", "Caption", "muted", name="Hint",
            fill_width=True)
+    # As wide as drawn while it fits, its label on two lines when enlarged text needs them.
+    filt = b.instance(chip, top, name="Only out of stock", sizing=("fill", "hug"))
+    b.set(filt, {"minWidth": 170, "maxWidth": 170})
+    b.override(filt, "label", "Only out of stock")
+    b.bind(filt, "componentProperties/Selected", "filter_chip")
     skeleton = b.frame(content, "Loading", layout="vertical", gap=8, sizing=("fill", "hug"))
     for n in range(3):
         b.frame(skeleton, "Placeholder row", fill="canvas", radius=8, h=48, sizing=("fill", "fixed"))
     b.text(skeleton, "Loading the latest count…", "Caption", "muted", name="Loading text", fill_width=True)
     b.bind(skeleton, "visible", "is_loading")
-    listing = b.frame(content, "List", layout="vertical", gap=4, sizing=("fill", "hug"))
+    # The gap between rows shows the list's own fill: hairlines, not boxes.
+    listing = b.frame(content, "List", layout="vertical", gap=1, fill="divider", sizing=("fill", "hug"))
     rows = []
-    for name, short, left, usual, nxt in LOW_STOCK:
-        i = b.instance(row, listing, name="Row " + short, sizing=("fill", "hug"))
-        b.override(i, "name", name)
-        b.override(i, "left", left)
+    for n, item in enumerate(LOW_STOCK, start=1):
+        i = b.instance(row, listing, name="Row " + item[1], sizing=("fill", "hug"))
+        b.override(i, "name", item[0])
+        b.override(i, "left", str(item[2]))
+        b.override(i, "usual", "of %d %s" % (item[3], item[4]))
+        b.set(b.child(i, "level left"), {"width": round(LEVEL * item[2] / item[3], 1)})
+        b.bind(i, "componentProperties/Selected", "row_%d" % n)
         rows.append(i)
     b.bind(listing, "visible", "show_list")
     empty = b.frame(content, "Empty state", layout="vertical", gap=8, padding=[24, 16, 24, 16], fill="canvas", radius=8,
@@ -1050,17 +1068,39 @@ def pantry_dashboard(b):
 
     side = b.frame(main, "Side panel", layout="vertical", gap=16, sizing=("fill", "hug"),
                    extra={"minWidth": 280, "maxWidth": 440})
-    deliveries = b.frame(side, "Deliveries", layout="vertical", gap=8, padding=[20, 20, 20, 20], fill="surface", radius=12,
-                         sizing=("fill", "hug"))
+    deliveries = b.frame(side, "Deliveries", layout="vertical", gap=8, padding=[20, 0, 8, 0], sizing=("fill", "hug"))
     b.text(deliveries, "Deliveries this week", "Heading", "text", name="Heading", fill_width=True)
     for line in ("Tue · Riverside Bakery co-op · 40 loaves", "Thu · Weekly food bank run · oats, rice, chickpeas",
                  "Fri · School drive · milk and nappies"):
         b.text(deliveries, line, "Body", "text", name="Delivery", fill_width=True)
-    notes = b.frame(side, "Shift notes", layout="vertical", gap=8, padding=[20, 20, 20, 20], fill="surface", radius=12,
-                    sizing=("fill", "hug"))
+    notes = b.frame(side, "Shift notes", layout="vertical", gap=8, sizing=("fill", "hug"))
     b.text(notes, "Shift notes", "Heading", "text", name="Heading", fill_width=True)
     b.text(notes, "Fresh produce goes out first. Check dates on the bottom shelf before restocking, and log anything "
                   "past its date in the waste sheet.", "Body", "muted", name="Note", fill_width=True)
+
+    # -- The rest of the week in three figures, after the list they give context to
+    kpis = b.frame(dash, "KPIs", layout="horizontal", gap=16, wrap=True, cross_gap=16, sizing=("fill", "hug"))
+    kpi_values = []
+    for n, (label, value, note) in enumerate(KPIS, start=1):
+        i = b.instance(kpi, kpis, name="KPI " + label, sizing=("fill", "hug"))
+        # 200: three across from 696 px (3 × 200 + 2 gaps of 16 and the padding), one at 360.
+        b.set(i, {"minWidth": 200})
+        b.override(i, "label", label)
+        b.override(i, "value", value)
+        b.override(i, "note", note)
+        # A placeholder while the count loads, the number once it has.
+        v = b.child(i, "value")
+        b.bind(v, "characters", "kpi_%d" % n)
+        kpi_values.append(v)
+
+    # -- What belongs to the prototype and not to the product, at the end
+    about = b.frame(dash, "Prototype", layout="horizontal", gap=16, wrap=True, cross_gap=8, cross="center", sizing=("fill", "hug"))
+    b.text(about, "Hillside Community Pantry (fictional) · simulated data, no backend", "Caption", "muted", name="Note",
+           fill_width=True, extra={"minWidth": 240})
+    fail = b.instance(switch, about, name="Simulate a failed sync", sizing=("fill", "hug"))
+    b.set(fail, {"minWidth": 224, "maxWidth": 224})
+    b.override(fail, "label", "Simulate a failed sync")
+    b.bind(fail, "componentProperties/On", "fail_switch")
 
     # -- Overlays: the sync toast and an item's details
     toast = b.frame(name="Sync toast", layout="horizontal", gap=10, padding=[14, 18, 14, 18], fill="text", radius=12, w=320, h=52,
@@ -1069,9 +1109,9 @@ def pantry_dashboard(b):
     detail = b.frame(name="Item detail", layout="vertical", gap=12, padding=[24, 24, 24, 24], fill="surface", radius=16,
                      w=420, h=300, x=1540, y=120, sizing=("fixed", "hug"))
     d_name = b.text(detail, LOW_STOCK[0][1], "Title", "text", name="Name", fill_width=True)
-    d_left = b.text(detail, LOW_STOCK[0][2], "Heading", "warn", name="Left", fill_width=True)
-    d_usual = b.text(detail, LOW_STOCK[0][3], "Body", "muted", name="Usual", fill_width=True)
-    d_next = b.text(detail, LOW_STOCK[0][4], "Body", "text", name="Next delivery", fill_width=True)
+    d_left = b.text(detail, item_left(LOW_STOCK[0]), "Heading", "warn", name="Left", fill_width=True)
+    d_usual = b.text(detail, item_usual(LOW_STOCK[0]), "Body", "muted", name="Usual", fill_width=True)
+    d_next = b.text(detail, LOW_STOCK[0][5], "Body", "text", name="Next delivery", fill_width=True)
     for t, var in ((d_name, "detail_name"), (d_left, "detail_left"), (d_usual, "detail_usual"), (d_next, "detail_next")):
         b.bind(t, "characters", var)
     b.text(detail, "Simulated: these numbers aren't read from a real stock sheet.", "Caption", "muted", name="Note",
@@ -1120,11 +1160,12 @@ def pantry_dashboard(b):
                 when(("is_ready", state("empty", empty_=True)))]),
     ))
     b.on(clear, "onClick", [set_var("filter_on", False), set_var("filter_chip", "No")] + state("ready", ready=True, show=True))
-    for i, (name, short, left, usual, nxt) in zip(rows, LOW_STOCK):
-        b.on(i, "onClick", [set_var("detail_name", short), set_var("detail_left", left), set_var("detail_usual", usual),
-                            set_var("detail_next", nxt),
-                            {"type": "openOverlay", "dest": detail, "position": "center", "close_on_outside": True,
-                             "background": "#1B243066"}])
+    # The row opened stays marked, so the eye comes back to it when the panel closes.
+    for n, (i, item) in enumerate(zip(rows, LOW_STOCK), start=1):
+        b.on(i, "onClick", [set_var("row_%d" % k, "Yes" if k == n else "No") for k in range(1, len(rows) + 1)]
+             + [set_var("detail_name", item[1]), set_var("detail_left", item_left(item)), set_var("detail_usual", item_usual(item)),
+                set_var("detail_next", item[5]),
+                {"type": "openOverlay", "dest": detail, "position": "center", "close_on_outside": True, "background": "#1B243066"}])
     b.on(close, "onClick", {"type": "closeOverlay"})
     m.run("proto.flow.add", {"start": dash, "name": "Pantry stock"})
 
@@ -1166,19 +1207,20 @@ def pantry_dashboard(b):
                "A volunteer checks when oats are next delivered, then clicks beside the panel to get back to the list.",
                [
                    load,
-                   click(rows[0], "Selects the oats row.", {"overlays": [detail],
-                                                           "text": [{"node": d_name, "equals": LOW_STOCK[0][1]},
-                                                                    {"node": d_next, "equals": LOW_STOCK[0][4]}]}),
+                   click(rows[2], "Selects the oats row.", {"overlays": [detail],
+                                                           "text": [{"node": d_name, "equals": LOW_STOCK[2][1]},
+                                                                    {"node": d_next, "equals": LOW_STOCK[2][5]}]}),
                    {"type": "clickOutside", "note": "Clicks on the dimmed page beside the panel.", "expect": {"overlays": []}},
                ],
-               {"overlays": [], "visible": [listing]})
+               {"overlays": [], "visible": [listing],
+                "variants": [{"instance": rows[2], "variant": "Selected=Yes"}, {"instance": rows[0], "variant": "Selected=No"}]})
     b.scenario("Row detail closes with its button", dash,
                "A volunteer looks up the chickpeas and closes the panel with its Close button.",
                [
                    load,
-                   click(rows[1], "Selects the chickpeas row.", {"overlays": [detail],
-                                                                "text": [{"node": d_name, "equals": LOW_STOCK[1][1]},
-                                                                         {"node": d_left, "equals": LOW_STOCK[1][2]}]}),
+                   click(rows[0], "Selects the chickpeas row.", {"overlays": [detail],
+                                                                "text": [{"node": d_name, "equals": LOW_STOCK[0][1]},
+                                                                         {"node": d_left, "equals": item_left(LOW_STOCK[0])}]}),
                    click(close, "Taps “Close”.", {"overlays": []}),
                ],
                {"overlays": []})
@@ -1192,7 +1234,7 @@ def pantry_dashboard(b):
         "job": "See at a glance what is running low, why, and when more is coming, and spot when the numbers can't be trusted.",
         "context": "Start of a shift at the storeroom laptop, or on a phone between the shelves; the stock sheet sync is "
                    "sometimes slow or fails on the pantry's wifi.",
-        "content": "Four headline numbers, the low-stock list with how many are left, deliveries this week, shift notes, and "
+        "content": "The low-stock list with how many are left of how many, three figures for the week, deliveries this week, shift notes, and "
                    "what to do when the sync fails.",
         "format": "One responsive desktop frame (designed at 1440×900, checked from 360 to 1440 wide) shown in a browser. A "
                   "prototype: the data is simulated and there is no backend; a toggle stands in for a failing network.",
@@ -1207,7 +1249,7 @@ def pantry_dashboard(b):
     b.assumption("Most checks happen on the storeroom laptop, so the desktop width is the one to design first.", [dash])
     b.assumption("Five or so low items at a time is normal; the list doesn't need search or paging yet.", [listing])
     b.decision(title="One responsive frame, not a separate phone layout",
-               rationale="Wrapping rows with minimum widths let the KPI cards stack (four, two, then one per row) and the "
+               rationale="Wrapping rows with minimum widths let the figures stack (three, then one per row) and the "
                          "side panel move under the list when the frame is narrower than 648 px (two 280 px columns, the "
                          "24 px gap and the padding), so one frame covers 360 to 1440 px and nothing is kept in step by "
                          "hand. Between 648 and about 1000 px the list and the panel share the width.",
@@ -1219,10 +1261,18 @@ def pantry_dashboard(b):
                rejected="Clearing the list on error (nothing to work from); a modal error (blocks the whole page).",
                assumptions=[a1], links=[banner, retry])
     b.decision(title="Item details open in a panel over the list",
-               rationale="The volunteer keeps their place in the list; a click beside the panel or Close returns to it.",
+               rationale="The volunteer keeps their place in the list; a click beside the panel or Close returns to it, and the "
+                         "row that was opened stays marked.",
                rejected="A separate item page (loses the place in the list); expanding the row in place (pushes the rest "
                         "of the list down at phone width).",
                links=[detail])
+    b.decision(wait=True,
+               title="The list comes before the figures, and only the list is a panel",
+               rationale="What is low is what a volunteer came for: on a phone stacked figures pushed it off the first "
+                         "screen. The figures stand on the page under hairlines, so the one panel is the thing to act on.",
+               rejected="A row of number cards on top (the same weight for what is acted on and what is only context); a "
+                        "figure counting the low items (the list right above it already shows them).",
+               links=[content, kpis])
     # -- Where time passes: the dashboard waits for the stock sheet, can have nothing to list, and
     # can fail to sync.
     b.state(dash, "loading", {"node": skeleton}, "The count is being fetched from the stock sheet: placeholder rows.")

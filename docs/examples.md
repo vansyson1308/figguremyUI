@@ -16,7 +16,7 @@ nothing is sent anywhere.
 Each of the first three also holds its components (below the screens; beside them in the dashboard, which grows
 tall at phone width), a `Theme` variable collection (colours whose text pairs pass WCAG AA), text
 styles, a collection of prototype state variables, one flow start, five to seven stored scenarios,
-three untested assumptions and three decisions with the options they rejected, the states its
+three untested assumptions and three or four decisions with the options they rejected, the states its
 screens are declared to have where time passes (each linked to what shows it), one required
 element of the brief linked to its layers, at stage `converging`. The end states, declared
 states, required elements and decisions the builder proposed record who accepted them
@@ -85,9 +85,17 @@ to the Consent text and the Consent checkbox.
 
 ### Pantry dashboard (`pantry-dashboard.figcraft`)
 
-One frame that is responsive by auto layout: the header, the KPI cards and the main row wrap,
+The volunteer opens it to decide what to restock, so what is low comes first and is the only
+panel: the emptiest shelf at the top, each row with what is left, of how many, and a bar of the
+share. The figures of the week are context and stand under it, on hairlines. The row whose detail
+is open stays marked, so closing it returns to a place, not to a list. The control that makes the
+next sync fail belongs to the simulation and sits with the note that says so, at the end.
+
+![Before and after: four equal cards of numbers over the low-stock list, whose rows each repeat a Low badge; then the list first, sorted by the share left with a level bar per row, and three figures under it](images/m12-dashboard-before-after.png)
+
+One frame that is responsive by auto layout: the header, the figures and the main row wrap,
 with fill children and minimum widths, and the frame hugs its height. It keeps its layout from
-360 to 1440 px: four KPI cards per row at 1024, 1100 and 1440 px, two at 768, one at 360; the side
+360 to 1440 px: the three figures share a row from 768 px and stack at 360; the side
 panel moves under the list when the frame is narrower than 648 px (the test checks 360, 768, 1024,
 1100 and 1440 px in every state). State is a string variable `status` (`loading`, `ready`, `empty`,
 `error`) with booleans bound to the visibility of the loading placeholders, the list, the empty
@@ -177,8 +185,8 @@ rows of choices as wide as their labels that go on to a second line.
 ![Before and after, at 320 px: the sign-up form with longer texts, whose age choices were cut and now wrap; the bike booking with 200% text, whose days and times were cut and now wrap](images/m12-sizes-before-after.png)
 
 `crates/mcp/tests/it/stress.rs` keeps it so: the phone examples at 320, 360, 390 and 430 px and on
-a 320×568 px screen with five kinds of text, the dashboard at 360, 768, 1024 and 1440 px. What is
-left: with 200% text the dashboard's header controls are cut at 360 and 768 px.
+a 320×568 px screen with five kinds of text, the dashboard at 360, 768, 1024 and 1440 px with the
+same five and with nothing in it.
 
 ## A covered button
 
@@ -232,6 +240,8 @@ user. The maintainers' acceptance step stands in for a person's review of these 
 your own files an agent's end states and decisions stay proposals until you accept them. An
 accepted proposal keeps its author (the builder) and records who accepted it (`acceptedBy: user`),
 and the Design context panel shows both ("proposed by Example builder (agent) · accepted by you").
+One decision is left as the builder's proposal, as you would find an agent's in your own file: D4 of
+`pantry-dashboard.figcraft`, the list before the figures, which nobody has reviewed yet.
 
 `crates/mcp/tests/it/examples.rs` keeps them working: flow check, scenarios, design check (the
 `states.*` and `context.requiredMissing` rules included, with no finding at `converging`), the

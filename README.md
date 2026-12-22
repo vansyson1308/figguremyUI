@@ -87,11 +87,11 @@ played by hand.
 </tr>
 <tr>
 <td width="50%" valign="top">
-  <img src="docs/images/m11-dashboard-1440.png" alt="The pantry dashboard frame at 1440 pixels wide, in the loading state it opens in: a header with actions, four KPI cards in one row showing placeholders, the low-stock list and a side panel beside it" width="100%">
+  <img src="docs/images/m11-dashboard-1440.png" alt="The pantry dashboard frame at 1440 pixels wide, in the state it settles in: the low-stock list first, emptiest shelf at the top with a level bar per row, deliveries and shift notes beside it, three figures under it" width="100%">
   <p align="center"><sub><b>Responsive by constraints and auto layout</b>: the dashboard at 1440 px …</sub></p>
 </td>
 <td width="50%" valign="top">
-  <img src="docs/images/m11-dashboard-360.png" alt="The same dashboard frame resized to 360 pixels wide: the KPI cards stack in one column and the side panel moves below the list" width="100%">
+  <img src="docs/images/m11-dashboard-360.png" alt="The same dashboard frame resized to 360 pixels wide: the side panel moves below the list and the three figures stack in one column" width="100%">
   <p align="center"><sub>… and the same frame resized to 360 px: nothing redrawn by hand</sub></p>
 </td>
 </tr>
