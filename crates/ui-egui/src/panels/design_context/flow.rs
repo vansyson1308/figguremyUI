@@ -58,6 +58,7 @@ pub(super) fn step_text(cx: &Cx, action: &StepAction) -> String {
 
 pub(super) fn show(app: &mut FigApp, ui: &mut Ui, cx: &Cx) {
     scenarios(app, ui, cx);
+    super::sizes::show(app, ui, cx);
     flow_check(app, ui, cx);
     end_states(app, ui, cx);
     super::states::show(app, ui, cx);
@@ -213,7 +214,7 @@ fn scenario(app: &mut FigApp, ui: &mut Ui, cx: &Cx, s: &Scenario) {
             for line in &lines {
                 quiet(ui, line);
             }
-            if !steps::writing(app, &s.id) && button(ui, tr("Say what should be true")) {
+            if !steps::writing(app, &s.id) && button(ui, if s.expect.is_empty() { tr("Say what should be true") } else { tr("Edit") }) {
                 steps::open(app, s, Place::End);
             }
         }
@@ -477,11 +478,7 @@ mod tests {
             assert_eq!(not_modelled_short(item), short, "English shows the engine's own words");
         }
         let vi = crate::i18n::languages().iter().find(|l| l.code == "vi").expect("the Vietnamese catalog");
-        for key in NOT_MODELLED_SHORT.into_iter().chain([
-            "Messages from the rules and the simulator are in English.",
-            "proposed by {name}",
-            "accepted by {name}",
-        ]) {
+        for key in NOT_MODELLED_SHORT.into_iter().chain(["Messages from the simulator are in English.", "proposed by {name}", "accepted by {name}"]) {
             let found = vi.ui.iter().find(|(k, _)| *k == key);
             assert!(matches!(found, Some((_, crate::i18n::Text::Plain(t))) if *t != key), "{key:?} has no Vietnamese text");
         }

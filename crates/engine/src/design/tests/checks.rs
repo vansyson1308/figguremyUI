@@ -165,7 +165,7 @@ fn contrast_that_cant_be_measured_is_reported_as_unmeasured_not_guessed() {
     assert!(found(&mut s, CONTRAST).is_empty(), "nothing is guessed");
     let f = only(&mut s, UNMEASURED);
     assert_eq!((f["severity"].as_str(), f["nodes"].clone()), (Some("note"), json!([text])));
-    assert!(f["evidence"].as_str().unwrap().contains("`Card` has a gradient, image or pattern fill"), "{f}");
+    assert!(f["evidence"].as_str().unwrap().contains("`Card` has a gradient fill"), "{f}");
     assert!(f["message"].as_str().unwrap().contains("wasn't measured"), "{f}");
     // An opaque panel between the gradient and the text makes it certain again.
     let panel = nid(&ex(&mut s, "frame.create", json!({"x": 10, "y": 10, "width": 200, "height": 100, "parent": card, "name": "Panel"})));
@@ -1028,7 +1028,7 @@ fn contrast_that_can_no_longer_be_measured_isnt_fixed() {
     assert!(found(&mut s, CONTRAST).is_empty(), "the rule itself reports nothing it can't measure");
     let (passed, status, detail) = rechecked(&mut s, "F1");
     assert!(!passed && status == "open", "{detail}");
-    assert_eq!(detail, "not measured, so not shown to pass: `Card` has a gradient, image or pattern fill");
+    assert_eq!(detail, "not measured, so not shown to pass: `Card` has a gradient fill");
     assert_eq!(stored(&s, "F1").recheck.map(|r| r.passed), Some(false));
     // Something put in front of the text doesn't fix it either.
     set(&mut s, card, json!({"fill": "#FFFFFF"}));
@@ -1240,4 +1240,26 @@ fn a_finding_stored_before_subjects_existed_stays_open_and_takes_its_subject() {
     assert!(!passed && status == "open");
     assert_eq!(stored(&s, "F1").subject, format!("page:{}", s.page().unwrap()), "matched to what the rule reports now");
     assert_eq!(ex(&mut s, "design.check.record", json!({"rules": ["flow.noStart"]}))["existing"], json!(["F1"]));
+}
+
+/// Why a contrast wasn't measured is a code beside the sentence, whatever the layers are called.
+#[test]
+fn an_unmeasured_contrast_gives_its_reason_as_a_code() {
+    let mut s = Session::new();
+    let (card, text) = card_with_text(&mut s, "#DDDDDD");
+    assert_eq!(only(&mut s, CONTRAST).get("reason"), None, "a measured one has none");
+    set(&mut s, card, json!({"name": "an image fill", "fills": [{"type": "linearGradient", "stops": ["#FFFFFF", "#000000"]}]}));
+    assert_eq!(only(&mut s, UNMEASURED)["reason"], "gradient");
+    // The text's own gradient is another matter than one behind it.
+    set(&mut s, card, json!({"fill": "#FFFFFF"}));
+    set(&mut s, text, json!({"fills": [{"type": "linearGradient", "stops": ["#FFFFFF", "#000000"]}]}));
+    assert_eq!(only(&mut s, UNMEASURED)["reason"], "textFill");
+    set(&mut s, text, json!({"fill": "#111111"}));
+    let front = rect(&mut s, card, [10.0, 10.0, 200.0, 60.0], json!({"name": "Plate", "fill": "#222222"}));
+    assert_eq!(only(&mut s, UNMEASURED)["reason"], "inFront", "{front}");
+    // In the engine's own words, for what a file has stored.
+    let of = |evidence: &str| crate::check::reason(UNMEASURED, evidence);
+    assert_eq!(of("`Photo` has an image fill"), Some("image"));
+    assert_eq!(of("words of another version"), Some("background"));
+    assert_eq!(crate::check::reason(CONTRAST, "2.91:1, needs 4.5:1; text #999999 on #FFFFFF"), None);
 }

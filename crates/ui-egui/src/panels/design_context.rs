@@ -28,8 +28,10 @@ mod alternatives;
 mod brief;
 mod findings;
 mod flow;
+pub(crate) mod plain;
 pub(crate) mod reach;
 mod records;
+mod sizes;
 mod states;
 pub(crate) mod steps;
 
@@ -118,6 +120,10 @@ pub(crate) struct Results {
     pub scenario_run: Option<Ran>,
     pub flow: Option<Ran>,
     pub checks: Option<Ran>,
+    /// The last `proto.stress`: the screens at other sizes and with other texts.
+    pub sizes: Option<Ran>,
+    /// The picture asked for of one of its problems.
+    pub picture: Option<sizes::Picture>,
     /// What the last `design.check.record` stored.
     pub recorded: Option<Ran>,
     /// The last `design.alternative.compare` shown, and its set.
@@ -139,8 +145,14 @@ impl Results {
     /// results are about: those that were up to date before it are about `now` too, so they
     /// aren't shown as being about an earlier state.
     fn carry_over(&mut self, before: &Arc<Document>, now: &Arc<Document>) {
-        let rans =
-            [self.scenario_run.as_mut(), self.flow.as_mut(), self.checks.as_mut(), self.compare.as_mut().map(|(_, r)| r), self.states.as_mut()];
+        let rans = [
+            self.scenario_run.as_mut(),
+            self.flow.as_mut(),
+            self.checks.as_mut(),
+            self.compare.as_mut().map(|(_, r)| r),
+            self.states.as_mut(),
+            self.sizes.as_mut(),
+        ];
         for ran in rans.into_iter().flatten() {
             if !ran.stale(before) {
                 ran.doc = now.clone();
@@ -781,12 +793,13 @@ pub fn panel(app: &mut FigApp, ui: &mut Ui) {
     widgets::separator(ui);
     let body = egui::ScrollArea::vertical().id_salt(("design_context", app.ui.context.section.id())).auto_shrink([false, false]).show(ui, |ui| {
         selected_layer(app, ui, &cx);
-        // The checks' and the simulator's messages come from the engine, in English (they are
-        // shared with AI agents): said once where they show, when the UI is in another language.
+        // What the simulator says comes from the engine, in English (it is shared with AI
+        // agents): said once where it shows, when the UI is in another language. What the rules
+        // find is said in the UI's language (`plain.rs`).
         let english = crate::i18n::current().is_none_or(|l| l.code == "en");
-        if !english && matches!(app.ui.context.section, Section::Flow | Section::Findings) {
+        if !english && app.ui.context.section == Section::Flow {
             ui.add_space(8.0);
-            pad(ui, |ui| quiet(ui, tr("Messages from the rules and the simulator are in English.")));
+            pad(ui, |ui| quiet(ui, tr("Messages from the simulator are in English.")));
         }
         match app.ui.context.section {
             Section::Brief => brief::show(app, ui, &cx),
@@ -966,6 +979,7 @@ pub fn inspect(app: &FigApp) -> Value {
         "picking": steps::is_picking(app),
         "pointed": reach::pointed(app).map(|p| json!({"layer": p.target, "cover": p.cover, "point": p.point})),
         "flowCheck": flow,
+        "sizes": shown.and_then(|r| r.sizes.as_ref().map(|ran| sizes::inspect(ran, r.picture.as_ref(), stale(ran)))),
         "checks": checks,
         "recorded": shown.and_then(|r| r.recorded.as_ref()).map(|ran| &ran.result),
         "compare": compare,

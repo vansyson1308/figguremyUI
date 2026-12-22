@@ -55,7 +55,7 @@ limits a person and an agent designing and verifying a prototype together. Hours
 | F4 | No releases: the release workflows still carry upstream's names and need a separate CI pull request and signing secrets ([`migration.md`](migration.md#release-workflow-follow-up)); install is from source | Distribution | 2–4 + owner |
 | F5 | Live sessions sync the design context as one value: two people editing it at once lose one side; per-entry sync is backlog | Collaboration | 6–12 |
 | F7 | Book-derived decisions only partly built (10 rows of the traceability): no usefulness/polish lane, assumption states without provenance, the brief keeps no earlier texts, scenarios have no who/situation fields, no hand-over summary command | Feature | 13–27 |
-| F8 | Rule and simulator messages are English only (the panel around them is translated; Vietnamese reviewed by the team, not a native review) | Localization | 4–8 |
+| F8 | What the simulator says step by step is English only; what the rules find is said in plain Vietnamese and English in the panel since M12.58, in the other 19 languages in English (Vietnamese written by the team, not a native review) | Localization | 2–5 |
 | F10 | Engine refusals and some rule suggestions shown in the panel name command ids (QC-07, kept: agents need them) | UI/UX | 1–3 |
 
 ## Entries
@@ -614,6 +614,7 @@ limits a person and an agent designing and verifying a prototype together. Hours
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-22 | minor | F8 (M12.58): the panel says what every rule found, why it matters and what to do next in plain English and Vietnamese, with the rule's own words behind "details"; contrast that can't be measured says why (an image, a gradient, something in front…) in words and as a code; a person can try a screen at other widths from the panel. Hours 4–8 → 2–5 |
 | 2026-12-22 | minor | F2 and F10 (M12.57): the player and the simulator are compared on walks made from a seed, not only on written cases, which found a sixth difference (a layer that reacts to hovering, coming up under a resting pointer); the player leaves animations out when reduced motion is on; F10 2–4 h → 1–3 h |
 | 2026-12-22 | minor | F6 closed (M12.56): scenarios are written in the Design context panel, step by step, with layers chosen on the canvas or from the selection, and a deleted layer is reported and replaced only by a person's or agent's choice; the row is gone |
 | 2026-12-22 | minor | F9 closed (M12.55): the dashboard example holds at 360, 768, 1024 and 1440 px with 200% text too, after its header and rows were redrawn; the row is gone |

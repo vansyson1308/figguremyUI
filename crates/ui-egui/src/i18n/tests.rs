@@ -754,3 +754,15 @@ fn vietnamese_has_the_save_as_file_type_and_the_preferences_labels() {
         assert!(matches!(find(LANGS[vi].ui, key), Some(Text::Plain(t)) if *t == want), "{key:?} has no Vietnamese entry {want:?}");
     }
 }
+
+/// What the design checks find is said in Vietnamese, each sentence of it: a rule whose words
+/// fall back to English fails here.
+#[test]
+fn vietnamese_says_what_the_checks_find() {
+    let vi = LANGS.iter().find(|l| l.code == "vi").expect("locales/vi.toml is baked in");
+    for key in crate::panels::design_context::plain::sentences() {
+        assert!(matches!(find(vi.ui, key), Some(Text::Plain(t)) if *t != key), "{key:?} has no Vietnamese text");
+    }
+    let image = "The contrast couldn't be measured because the text is on an image.";
+    assert!(matches!(find(vi.ui, image), Some(Text::Plain("Chưa đo được độ tương phản vì chữ nằm trên ảnh."))));
+}

@@ -75,6 +75,9 @@ fn found_json(f: &Found) -> Value {
     if let (Some(o), false) = (v.as_object_mut(), f.subject.is_empty()) {
         o.insert("subject".into(), json!(f.subject));
     }
+    if let (Some(o), Some(reason)) = (v.as_object_mut(), crate::check::reason(f.rule, &f.evidence)) {
+        o.insert("reason".into(), json!(reason));
+    }
     v
 }
 

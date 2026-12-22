@@ -49,7 +49,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
         spec!(
             "design.check",
             "Check design",
-            "{scope?: [layer ids] (each with everything inside it; default: the current page: its top-level frames for the rules that measure layers, and for the flow.* and scenario.* rules everything proto.check reports for the page, also what is about the page itself or a layer outside every frame), rules?: [rule ids] (run exactly these; default: the rules the file's stage calls for, see design.stage.set and design.check.rules)}  measures the file; hidden layers are skipped; nothing is stored. With `scope`, a flow or scenario finding is kept when a layer it names is in scope, and one about a page as a whole when the scope holds that page or one of its top-level frames → {findings: [{rule, severity, nodes, subject? (what it is about when that isn't the layers: scenario:S1, overlay:12, page:1…), message, evidence, suggestion, kind: \"check\"}] (by severity, rule, layer), summary: {total, bySeverity: {blocker, major, minor, note}, byRule}, rules: [{id, about}] (the rules that ran), skipped: [{id, reason}] (the rules that didn't), stage, warnings: [what the whole run can't see, said once: e.g. a session with no fonts at all, where no text is measured]}",
+            "{scope?: [layer ids] (each with everything inside it; default: the current page: its top-level frames for the rules that measure layers, and for the flow.* and scenario.* rules everything proto.check reports for the page, also what is about the page itself or a layer outside every frame), rules?: [rule ids] (run exactly these; default: the rules the file's stage calls for, see design.stage.set and design.check.rules)}  measures the file; hidden layers are skipped; nothing is stored. With `scope`, a flow or scenario finding is kept when a layer it names is in scope, and one about a page as a whole when the scope holds that page or one of its top-level frames → {findings: [{rule, severity, nodes, subject? (what it is about when that isn't the layers: scenario:S1, overlay:12, page:1…), message, evidence, suggestion, reason? (contrast.unmeasured: why, as a code: image, gradient, pattern, blend, mask, inFront, stroke, textFill, background or noFont), kind: \"check\"}] (by severity, rule, layer), summary: {total, bySeverity: {blocker, major, minor, note}, byRule}, rules: [{id, about}] (the rules that ran), skipped: [{id, reason}] (the rules that didn't), stage, warnings: [what the whole run can't see, said once: e.g. a session with no fonts at all, where no text is measured]}",
             false,
             check
         ),
@@ -153,6 +153,9 @@ fn found_json(f: &Found) -> Value {
     let mut v = json!({"rule": f.rule, "severity": f.severity, "nodes": f.nodes, "message": f.message, "evidence": f.evidence, "suggestion": f.suggestion, "kind": FindingKind::Check});
     if let (Some(o), false) = (v.as_object_mut(), f.subject.is_empty()) {
         o.insert("subject".into(), json!(f.subject));
+    }
+    if let (Some(o), Some(reason)) = (v.as_object_mut(), crate::check::reason(f.rule, &f.evidence)) {
+        o.insert("reason".into(), json!(reason));
     }
     v
 }

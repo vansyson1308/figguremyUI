@@ -11,7 +11,7 @@ use serde_json::{Value, json};
 use super::records::submit;
 use super::{
     Cx, Form, FormEnd, FormKind, SEVERITIES, act, act_keeping, author_name, body, button, chip, choice, draft, entry, flow_row, form_end,
-    go_to_entry, heading, keep, layer_links, link, pad, part, primary, quiet, refusal_for, severity_label, stage, strong,
+    go_to_entry, heading, keep, layer_links, link, pad, part, plain, primary, quiet, refusal_for, severity_label, stage, strong,
 };
 use crate::FigApp;
 use crate::i18n::{tr, tr_noop, trf};
@@ -98,11 +98,8 @@ pub(super) fn found(app: &mut FigApp, ui: &mut Ui, cx: &Cx, f: &Value) {
     flow_row(ui, |ui| {
         kind_tag(ui, FindingKind::Check);
         chip(ui, severity_label(text("severity")));
-        quiet(ui, text("rule"));
     });
-    body(ui, text("message"));
-    part(ui, tr("What was measured"), text("evidence"));
-    part(ui, tr("What would help"), text("suggestion"));
+    plain::say_found(app, ui, f);
     subject(app, ui, text("subject"));
     let nodes: Vec<NodeId> = f["nodes"].as_array().into_iter().flatten().filter_map(figcraft_engine::params::id_of).collect();
     if !nodes.is_empty() {
@@ -243,15 +240,19 @@ fn finding(app: &mut FigApp, ui: &mut Ui, cx: &Cx, f: &Finding, form: &mut Optio
     flow_row(ui, |ui| {
         kind_tag(ui, f.kind);
         quiet(ui, &f.id);
-        quiet(ui, &f.rule);
+        if !check {
+            quiet(ui, &f.rule);
+        }
     });
-    body(ui, &f.message);
-    part(ui, if check { tr("What was measured") } else { tr("What was observed") }, &f.evidence);
-    part(ui, tr("What would help"), &f.suggestion);
-    // A check was measured by its rule, not raised by somebody (QC2-08).
     if check {
-        part(ui, tr("Measured by the rule"), &f.rule);
+        plain::say(app, ui, &f.id, &f.rule, [&f.message, &f.evidence, &f.suggestion]);
     } else {
+        body(ui, &f.message);
+        part(ui, tr("What was observed"), &f.evidence);
+        part(ui, tr("What would help"), &f.suggestion);
+    }
+    // A check was measured by its rule (its details say which), not raised by somebody (QC2-08).
+    if !check {
         part(ui, tr("Raised by"), author_name(&f.source));
     }
     // Who stored it, when that isn't who raised it: an agent passing on what a person said, or

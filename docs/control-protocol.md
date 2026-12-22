@@ -321,7 +321,8 @@ selected layer (`selected`: `{node, refs}` with `design.forNode`'s answer), and 
 shows, each with `stale: true` once the file has changed since: `scenarioRun` (`{passed, total,
 failed, results: [{id, passed, failedStep, failures}]}`), `flowCheck` (`{problems: [{rule,
 severity, nodes, message}], screens}`), `checks` (`{findings: [{rule, severity, nodes, message}],
-summary, skipped: [rule ids], stage}`), `recorded` (what `design.check.record` last answered) and
+summary, skipped: [rule ids], stage}`), `sizes` (what **Other screen sizes** last tried: `{widths, frames, problems, picture}`),
+`recorded` (what `design.check.record` last answered) and
 `compare` (`{set, members, warnings}`); each is `null` until it has been run in the panel;
 `states` (`{declared, proposed, summary}`: how many states the screens are declared to have, how
 many an agent proposed, and `proto.state.list`'s summary as the panel last read it) and `required`

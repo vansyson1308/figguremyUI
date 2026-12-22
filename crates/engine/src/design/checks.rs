@@ -102,6 +102,11 @@ fn external_rules() -> Vec<Rule> {
     crate::proto_verify::rules()
 }
 
+/// [`crate::check::reason`].
+pub(crate) fn unmeasured_reason(rule: &str, evidence: &str) -> Option<&'static str> {
+    (rule == contrast::UNMEASURED || evidence.starts_with(contrast::NOT_MEASURED)).then(|| contrast::reason(evidence))
+}
+
 /// The earliest stage at which rule `rule_id` runs unless it is asked for by name. While a design
 /// is still being explored only what would break the file is worth reporting; a rule this table
 /// doesn't know (another module's) runs from `converging`.

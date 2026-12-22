@@ -292,8 +292,10 @@ experimental and drops what that format can't hold (variable and conditional act
 - **Live editing by two people** merges the design context as a whole: if two people edit it at the
   same moment in a live session, the later edit wins.
 - **The Design context panel** has had two hands-on checks by people who didn't build it, and what
-  they found is fixed ([`docs/review-record.md`](docs/review-record.md)). Messages from the rules and
-  the simulator are in English in every language, and some engine refusals still show command ids.
+  they found is fixed ([`docs/review-record.md`](docs/review-record.md)). It says what the rules
+  found in plain English and Vietnamese (the Vietnamese was written by the team, not reviewed by a
+  native-speaking designer); other languages show the English, what the simulator says step by step
+  is English everywhere, and some engine refusals still show command ids.
 - **Accessibility**: the app has keyboard navigation and screen-reader names (AccessKit); the new
   Design context panel's text contrast was measured in both themes (at least 4.5:1; the lowest
   measured, text on the brand colours, is 4.75:1) and Tab reaches its fields and buttons. A

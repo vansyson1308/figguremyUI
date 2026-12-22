@@ -466,7 +466,8 @@ fn scenarios_run_and_show_the_step_that_failed_and_the_flow_check_lists_facts() 
     w.button("Check the flow");
     let problems = w.shown()["flowCheck"]["problems"].clone();
     assert!(problems.as_array().unwrap().iter().any(|p| p["rule"] == "flow.deadEnd" && p["nodes"] == json!([done])), "{problems}");
-    assert!(w.says("flow.deadEnd") && w.says("2 of 2 screens can be reached"));
+    assert!(w.says("People who get to this screen can't go on or back.") && w.says("2 of 2 screens can be reached"));
+    assert!(!w.says("flow.deadEnd"), "the rule's id and its own words wait under Details");
     // Its layer is a link: the problem can be gone to.
     w.run("select.set", json!({"ids": []}));
     w.press("Done", 0);
@@ -1336,7 +1337,12 @@ fn a_stored_check_says_which_rule_measured_it() {
     ex(&mut s, "design.check.record", json!({"rules": ["scenario.none"]}));
     let mut w = Win::new(s);
     w.open(Section::Findings);
+    assert!(w.says("No scenario checks that this flow works.") && w.says("What to do next"), "{:?}", w.texts());
+    assert!(!w.says("scenario.none"));
+    w.button("Details");
     assert!(w.says("Measured by the rule") && w.says("scenario.none"), "{:?}", w.texts());
+    w.button("Hide the details");
+    assert!(!w.says("scenario.none"));
     assert!(!w.texts().iter().any(|t| t == "Raised by"), "{:?}", w.texts());
 }
 
@@ -1495,4 +1501,46 @@ fn a_step_changed_meanwhile_is_not_saved_over() {
     assert_eq!(w.design().scenarios[0].steps[0].expect.screen, Some(done), "the agent's edit stands");
     w.button("Cancel");
     assert!(w.says("The screen is “Done”"));
+}
+
+/// The prototype at other sizes, from the panel: which width breaks what, in words, with a picture
+/// of it; the file, its undo history and its screens' own sizes stay as they are.
+#[test]
+fn other_sizes_are_tried_without_touching_the_file() {
+    let (mut s, home, ..) = two_screens();
+    // A word that fits the design's width and no narrower one.
+    ex(&mut s, "node.set", json!({"id": home, "props": {"layoutMode": "vertical", "width": 390}}));
+    let row = idv(&ex(&mut s, "frame.create", json!({"x": 0, "y": 0, "width": 390, "height": 60, "parent": home, "name": "Row"})));
+    ex(&mut s, "node.set", json!({"id": row, "props": {"clip": true, "layoutMode": "none", "layoutSizingHorizontal": "fill"}}));
+    ex(&mut s, "shape.rectangle", json!({"x": 330, "y": 10, "width": 50, "height": 40, "parent": row, "props": {"name": "Badge"}}));
+    let mut w = Win::new(s);
+    w.open(Section::Flow);
+    let before = w.app.session.doc().unwrap().clone();
+    assert!(w.says("Widths tried: 320, 360, 430, 768 px."), "by the design's own width: {:?}", w.texts());
+    w.button("Try other sizes");
+    let sizes = w.shown()["sizes"].clone();
+    let widths: Vec<f64> = sizes["cells"].as_array().unwrap().iter().filter_map(|c| c["width"].as_f64()).collect();
+    assert_eq!(widths, [320.0, 360.0, 430.0, 768.0], "{sizes}");
+    let clipped = sizes["problems"].as_array().unwrap().iter().position(|p| p["rule"] == "layout.clippedContent");
+    let clipped = clipped.unwrap_or_else(|| panic!("the badge is cut off on a narrow phone: {sizes}"));
+    assert!(w.says("320 px wide: ") && w.says("430 px wide: nothing new found"), "{:?}", w.texts());
+    assert!(w.says("Part of this is cut off by the frame around it."), "{:?}", w.texts());
+    // What it looks like there.
+    assert_eq!(sizes["picture"], Value::Null);
+    w.press("Show a picture", clipped);
+    assert_eq!(w.shown()["sizes"]["picture"], json!(clipped), "{:?}", w.shown()["refused"]);
+    let after = w.app.session.doc().unwrap().clone();
+    assert!(std::sync::Arc::ptr_eq(&before.node_arc(home).unwrap().clone(), after.node_arc(home).unwrap()), "the file is as it was");
+    // An edit makes the results old; a picture of the new file isn't passed off as theirs.
+    w.button("Hide the picture");
+    w.run("node.set", json!({"id": home, "props": {"name": "Start"}}));
+    assert!(w.says("The file has changed since this ran"));
+    w.press("Show a picture", clipped);
+    assert!(w.says("The file has changed since: try the sizes again first."), "{:?}", w.texts());
+    assert_eq!(w.shown()["sizes"]["picture"], Value::Null);
+    // The other question: the same widths with longer and with larger texts.
+    w.button("Try longer and larger texts");
+    let cells = w.shown()["sizes"]["cells"].clone();
+    assert_eq!(cells.as_array().map(Vec::len), Some(8), "{cells}");
+    assert!(w.says("320 px wide, longer texts: ") && w.says("768 px wide, texts at twice their size: "), "{:?}", w.texts());
 }
