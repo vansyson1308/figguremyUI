@@ -632,17 +632,21 @@ fn an_alternative_is_made_compared_by_facts_and_chosen_with_a_reason() {
     assert!(w.shown()["refused"]["message"].as_str().unwrap().contains("`constraint`"), "and the limit it is made under");
     w.fill("The limit it is made under (“one thumb, no scrolling”)", "Reachable with one thumb, no scrolling");
     w.fill("What are the alternatives trying to find out? (optional)", "Does the action need to be at the bottom?");
+    w.fill("The one thing it changes (optional)", "The action moves to the bottom");
     w.button("Make the alternative");
     let set = w.design().alternatives[0].clone();
     assert_eq!((set.source, set.members.len(), set.question.as_str()), (home, 1, "Does the action need to be at the bottom?"));
     let copy = set.members[0].node;
     assert_eq!(w.app.session.doc().unwrap().node(copy).unwrap().name, "Home / One thumb");
     assert!(w.says("One thumb") && w.says("Reachable with one thumb, no scrolling"));
+    assert_eq!(set.members[0].changes, "The action moves to the bottom");
+    assert!(w.says("Changes") && w.says("The action moves to the bottom"));
     // Compare: a table of counts and what the engine warns about, no ranking.
     w.button("Compare");
     let compare = w.shown()["compare"].clone();
     assert_eq!((compare["set"].clone(), compare["members"].clone()), (json!("V1"), json!(2)));
     assert!(compare["warnings"][0].as_str().unwrap().contains("identical to the source"), "{compare}");
+    assert!(w.says("One thumb keeps the same") && !w.says("One thumb leaves out"));
     assert!(w.says("Layers that react") && w.says("Original") && w.says("Home (the original)") && w.says("identical to the source"));
     let texts = w.panel_reads();
     assert!(texts.contains("layers that react"), "{texts}");

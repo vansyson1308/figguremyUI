@@ -75,6 +75,8 @@ pub(super) struct Facts {
     density: f64,
     /// Every text that shows, one line each, in visual order.
     reading: Vec<String>,
+    /// The texts of its hidden layers: what another state of the frame shows (a later step).
+    hidden: Vec<String>,
     /// The names of the layers that react to a click, in visual order.
     click_targets: Vec<String>,
     /// Whether the walk stopped at [`MAX_LAYERS`].
@@ -107,6 +109,7 @@ impl Facts {
             images: 0,
             density: 0.0,
             reading: Vec::new(),
+            hidden: Vec::new(),
             click_targets: Vec::new(),
             cut_short: false,
             structure: Vec::new(),
@@ -169,6 +172,8 @@ impl Facts {
         f.density = if area > 0.0 { round2((leaf_area / area).min(1.0)) } else { 0.0 };
         f.components = mains.len();
         f.reading = in_visual_order(texts);
+        let unseen = doc.subtree(root).into_iter().filter(|id| !seen.contains(id)).take(MAX_LAYERS).filter_map(|id| doc.node(id));
+        f.hidden = unseen.filter_map(|n| n.kind.text()).map(|t| one_line(&t.characters)).filter(|t| !t.is_empty()).collect();
         f.click_targets = in_visual_order(targets);
         f.reactions.sort();
         Some(f)
@@ -199,6 +204,27 @@ impl Facts {
 
     pub(super) fn actions(&self) -> &[String] {
         &self.click_targets
+    }
+
+    /// How many texts show.
+    pub(super) fn texts(&self) -> usize {
+        self.reading.len()
+    }
+
+    /// The texts of one of the two that the other lacks, each as often as it is missing: `o`'s
+    /// that aren't here with `theirs`, else this one's that aren't in `o`.
+    pub(super) fn texts_not_in<'a>(&'a self, o: &'a Facts, theirs: bool) -> Vec<&'a str> {
+        let (have, look) = if theirs { (self, o) } else { (o, self) };
+        let mut left = have.wording();
+        let mut lacks = |t: &&String| left.iter().position(|x| *x == t.to_lowercase()).map(|i| left.swap_remove(i)).is_none();
+        look.reading.iter().filter(|t| lacks(t)).map(String::as_str).collect()
+    }
+
+    /// The texts of `source` this one doesn't show: those that are nowhere in it, and those a
+    /// hidden layer of it holds (another state shows them).
+    pub(super) fn missing_from<'a>(&'a self, source: &'a Facts) -> (Vec<&'a str>, Vec<&'a str>) {
+        let held: BTreeSet<String> = self.hidden.iter().map(|t| t.to_lowercase()).collect();
+        self.texts_not_in(source, true).into_iter().partition(|t| !held.contains(&t.to_lowercase()))
     }
 
     /// The texts as compared: case and spacing don't count.
@@ -278,6 +304,34 @@ impl Difference {
         d.paint_only = paint && !reworked && !layout;
         d.identical = !(reworked || layout || paint);
         d
+    }
+
+    /// What member `b` changed against source `a` and what it kept.
+    pub(super) fn against(&self, a: &Facts, b: &Facts) -> Value {
+        const LISTED: usize = 20;
+        let aspects = [
+            ("structure", Some(self.structure)),
+            ("order", Some(self.order)),
+            ("content", Some(self.content)),
+            ("actions", Some(self.actions)),
+            ("size", Some(self.size)),
+            ("layout", self.layout),
+            ("paint", self.paint),
+        ];
+        let which = |differs: bool| aspects.iter().filter(|(_, d)| *d == Some(differs)).map(|(k, _)| *k).collect::<Vec<_>>();
+        let (dropped, later) = b.missing_from(a);
+        let added = b.texts_not_in(a, false);
+        let cut = |l: &[&str]| l.iter().take(LISTED).map(|t| t.chars().take(MAX_READING_CHARS).collect::<String>()).collect::<Vec<_>>();
+        json!({
+            "changed": which(true),
+            "same": which(false),
+            "textsKept": a.texts() - dropped.len() - later.len(),
+            "textsInOtherStates": cut(&later),
+            "textsDropped": cut(&dropped),
+            "textsAdded": cut(&added),
+            "dropped": dropped.len(),
+            "added": added.len(),
+        })
     }
 
     pub(super) fn json(&self, a: NodeId, b: NodeId) -> Value {

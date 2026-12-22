@@ -181,7 +181,7 @@ fn fields(p: &Value) -> Result<Option<Vec<String>>> {
 }
 
 /// The stored scenarios that start on one of `screens` or act on a layer of one.
-fn scenarios(doc: &Document, screens: &BTreeMap<NodeId, usize>) -> Vec<Value> {
+pub(super) fn scenarios(doc: &Document, screens: &BTreeMap<NodeId, usize>) -> Vec<Value> {
     let on = |id: NodeId| doc.top_level_frame(id).is_some_and(|f| screens.contains_key(&f));
     let touches = |s: &&figcraft_doc::design::Scenario| {
         on(s.start) || s.steps.iter().any(|st| matches!(st.action, figcraft_doc::design::StepAction::Gesture { node, .. } if on(node)))

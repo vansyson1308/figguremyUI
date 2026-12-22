@@ -19,6 +19,7 @@ mod alternatives;
 mod checks;
 mod compare;
 mod context;
+mod duplicates;
 mod findings;
 mod impact;
 mod input;
@@ -38,5 +39,6 @@ pub fn specs() -> Vec<CommandSpec> {
     all.extend(findings::specs());
     all.extend(alternatives::specs());
     all.extend(impact::specs());
+    all.extend(duplicates::specs());
     all
 }

@@ -183,7 +183,7 @@ pub(crate) enum FormKind {
 /// A form open in the panel: one at a time, drawn where it belongs.
 pub(crate) struct Form {
     pub kind: FormKind,
-    pub text: [String; 5],
+    pub text: [String; 6],
     pub pick: [usize; 2],
     pub checks: Vec<(String, bool)>,
     /// What the engine answered to the last submit, when it refused.

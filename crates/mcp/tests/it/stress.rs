@@ -30,7 +30,8 @@ fn the_examples_hold_at_other_sizes_and_with_other_texts() {
     let all = json!(["asIs", "long", "bigNumbers", "unbroken", "enlarged"]);
     for (file, sizes, texts, cells) in [
         ("signup-flow", phones.clone(), all.clone(), 25),
-        ("bike-repair-booking", phones, all, 25),
+        ("bike-repair-booking", phones.clone(), all.clone(), 25),
+        ("swim-signup-directions", phones, all, 25),
         // At 200% text its two header controls are wider than their half of a 768 px header (gap F9).
         ("pantry-dashboard", json!([360, 768, 1024, 1440]), json!(["asIs", "long", "bigNumbers", "unbroken", "empty"]), 20),
     ] {

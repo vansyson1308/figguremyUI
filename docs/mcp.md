@@ -1511,7 +1511,7 @@ Headless (one session, no windows) and in the browser the two commands do nothin
  "roots": null,
  "workingDocument": {"id": 1, "name": "Untitled", "revision": 1, "front": true},
  "documents": [{"id": 1, "name": "Untitled", "revision": 1, "front": true}],
- "commands": 699,
+ "commands": 702,
  "features": {"prototypeSimulator": true, "prototypeSnapshot": true, "pointerHitTest": true, "scenarios": true, "sizesAndTexts": true, "changeImpact": true, "flowCheck": true,
               "designContext": true, "declaredStates": true, "requiredElements": true,
               "checks": ["contrast.text", "contrast.unmeasured", "text.clipped", "…", "context.requiredMissing", "flow.brokenTarget", "…", "scenario.fails", "scenario.blocked", "…", "states.none", "…"],
@@ -1835,7 +1835,12 @@ still returned, with `image: {error}`.
   `design.finding.add` (a `judgement` or a person's `feedback`), `design.finding.list`,
   `design.finding.address`, `design.finding.recheck`, `design.finding.verify`,
   `design.finding.accept`, `design.finding.reopen`, `design.finding.remove`.
-- Alternatives: `design.alternative.create` (copies the source beside itself), `update`,
+- Parts made twice: `design.duplicates` pairs components (and frames that repeat one by hand) by
+  structure and bindings or names, never by looks; `design.consolidate.preview {keep, replace,
+  picture?}` shows on a copy what making two one would lose or change, and `design.consolidate`
+  does it only when no text and no link would be lost. The replaced component stays in the file.
+- Alternatives: `design.alternative.create` (copies the source beside itself; `changes` is the one
+  thing it changes to answer the question), `update`,
   `question`, `compare` (facts, never a ranking), `choose`, `remove`.
 - Required elements of the brief: `design.required.add` / `set` / `remove` / `accept`.
 - The prototype: `proto.check`, `proto.simulate`, `proto.snapshot`, `proto.scenario.add` / `set` /

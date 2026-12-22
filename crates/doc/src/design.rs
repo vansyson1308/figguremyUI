@@ -803,6 +803,9 @@ pub struct Alternative {
     /// The limit this one was made under ("one thumb, no scrolling", "half the words").
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub constraint: String,
+    /// The one thing it changes to answer the set's question ("one form instead of three steps").
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub changes: String,
     /// Who or what situation it serves best.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub intent: String,

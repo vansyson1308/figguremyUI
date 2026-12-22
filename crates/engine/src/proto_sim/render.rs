@@ -74,7 +74,7 @@ fn under(dst: &mut [u8], src: &[u8]) {
 }
 
 /// Draw `top` over `pix` with its top-left pixel at `(x, y)`; what falls outside is cut.
-fn blend(pix: &mut Pixmap, top: &Pixmap, x: i64, y: i64) {
+pub(crate) fn blend(pix: &mut Pixmap, top: &Pixmap, x: i64, y: i64) {
     let (w, h) = (i64::from(pix.width()), i64::from(pix.height()));
     let (tw, stride) = (top.width() as usize, pix.width() as usize);
     let data = pix.data_mut();

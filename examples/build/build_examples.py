@@ -4,7 +4,8 @@
     python3 examples/build/build_examples.py --cli target/debug/figguremyui-cli --out examples
     python3 examples/build/build_examples.py --cli ... --out /tmp/x --only pantry-dashboard
 
-Each example is one function below (`signup_flow`, `pantry_dashboard`, `bike_repair_booking`) that
+Each example is one function below (`signup_flow`, `pantry_dashboard`, `bike_repair_booking`,
+`swim_signup_directions`) that
 starts `figguremyui-cli --no-system-fonts mcp` (built-in fonts only, so the layout is the same on
 every machine), builds the file with `run_command`, `batch`, `create_node` and `set_properties` as
 an AI agent would, checks it, and saves it. The same binary gives the same bytes: nothing here
@@ -1614,6 +1615,357 @@ def bike_repair_booking(b):
 
 
 # ---------------------------------------------------------------------------------------------
+# 4. Swimming sign-up, three directions: the same classes, fields and button; what comes first differs
+# ---------------------------------------------------------------------------------------------
+
+SWIM_CLASSES = [
+    # (name, time, days and ages, places, full)
+    ("Làm quen nước", "18:00–18:45", "Thứ Ba và thứ Năm · 6–11 tuổi", "Còn 4 chỗ", False),
+    ("Bơi ếch cơ bản", "19:00–19:45", "Thứ Tư và thứ Sáu · 12–17 tuổi", "Còn 2 chỗ", False),
+    ("Bơi sải cơ bản", "07:30–09:00", "Thứ Bảy · từ 18 tuổi", "Hết chỗ", True),
+]
+SWIM_PICK = "Hãy chọn một lớp còn chỗ."
+SWIM_FULL = "Bơi sải cơ bản đã đủ người. Hai lớp còn lại vẫn còn chỗ."
+
+
+def picked_tick(b, parent, color):
+    """The mark of the class picked, so that it doesn't show by colour alone."""
+    box = b.frame(parent, "picked", w=18, h=18)
+    b.node("vector", box, "tick", {"fill": "none", "stroke": {"$var": "Theme/" + color}, "strokeWeight": 2.5, "strokeCap": "round",
+                                   "strokeJoin": "round"}, path="M3 9.5 L7 13.5 L15 5", x=0, y=0)
+
+
+def make_class_row(b, x, y, width=342):
+    """Class row: Selected=No|Yes and Full. The name leads, the time stands at the right edge, so
+    both columns are read down."""
+
+    def variant(kind):
+        def build(vname, cx, cy):
+            on, full = kind == "Yes", kind == "Full"
+            f = b.frame(name=vname, layout="vertical", gap=2, padding=[11, 13, 11, 13] if on else [12, 14, 12, 14], w=width, h=80, x=cx, y=cy,
+                        fill="accent_soft" if on else "canvas" if full else "surface",
+                        stroke="accent" if on else "divider" if full else "border", radius=10, sizing=("fixed", "hug"),
+                        extra={"strokeWeight": 2 if on else 1, "minHeight": 44})
+            top = b.frame(f, "top", layout="horizontal", gap=8, wrap=True, cross_gap=0, sizing=("fill", "hug"))
+            ink = "muted" if full else "text"
+            b.text(top, "Class", "Heading", ink, name="name", fill_width=True, extra={"minWidth": 140})
+            b.text(top, "00:00–00:00", "Heading", ink, name="time")
+            b.text(f, "Days and ages", "Caption", "muted", name="details", fill_width=True)
+            last = b.frame(f, "bottom", layout="horizontal", gap=6, cross="center", sizing=("fill", "hug"))
+            if on:
+                picked_tick(b, last, "accent")
+            b.text(last, "Places", "Caption", "muted" if full else "accent", name="places", fill_width=True)
+            return f
+        return build
+
+    return b.variant_set("Class row", x, y, [("Selected=" + k, variant(k)) for k in ("No", "Yes", "Full")])
+
+
+def make_lane(b, x, y, width=390):
+    """Lane: Selected=No|Yes and Full. A class as a lane of the pool, the time first and largest;
+    the float line under it is what separates it from the next lane."""
+
+    def variant(kind):
+        def build(vname, cx, cy):
+            on, full = kind == "Yes", kind == "Full"
+            f = b.frame(name=vname, layout="vertical", gap=0, w=width, h=110, x=cx, y=cy, sizing=("fixed", "hug"),
+                        fill="accent" if on else "accent_soft", clip=True)
+            lane = b.frame(f, "lane", layout="vertical", gap=2, padding=[14, 24, 14, 24], sizing=("fill", "hug"))
+            top = b.frame(lane, "top", layout="horizontal", gap=8, wrap=True, cross_gap=0, cross="center", sizing=("fill", "hug"))
+            ink = "on_accent" if on else "muted" if full else "text"
+            b.text(top, "00:00–00:00", "Title", ink, name="time", fill_width=True, extra={"minWidth": 150})
+            left = b.frame(top, "places left", layout="horizontal", gap=6, cross="center", sizing=("hug", "hug"))
+            if on:
+                picked_tick(b, left, "on_accent")
+            b.text(left, "Places", "Label", "on_accent" if on else "muted" if full else "accent_pressed", name="places")
+            b.text(lane, "Class", "Heading", ink, name="name", fill_width=True)
+            b.text(lane, "Days and ages", "Caption", "on_accent" if on else "muted", name="details", fill_width=True)
+            # The float line of a pool: round floats on a rope, one dashed stroke.
+            rope = b.frame(f, "rope", layout="vertical", padding=[3, 0, 3, 0], sizing=("fill", "hug"))
+            b.node("line", rope, "float line", {"stroke": {"$var": "Theme/accent"}, "strokeWeight": 6, "dashCap": "round",
+                                             "dashes": [0.1, 14], "opacity": 0.45, "sizingH": "fill"}, x=0, y=0, width=width, height=0)
+            return f
+        return build
+
+    return b.variant_set("Lane", x, y, [("Selected=" + k, variant(k)) for k in ("No", "Yes", "Full")])
+
+
+def swim_signup_directions(b):
+    m = b.m
+    m.run("page.rename", {"name": "Three directions"})
+    b.setup_theme()
+    # Each direction keeps its own answers (`page_`, `steps_`, `lanes_`), so walking one leaves the others alone.
+    for d in ("page", "steps", "lanes"):
+        b.collection(d.capitalize(), [
+            (d + "_class", "string", ""),
+            (d + "_first", "string", "No"),
+            (d + "_second", "string", "No"),
+            (d + "_chosen", "boolean", False),
+            (d + "_message", "string", SWIM_PICK),
+            (d + "_warn", "boolean", False),
+            (d + "_name", "string", "Empty"),
+            (d + "_phone", "string", "Empty"),
+            (d + "_summary", "string", ""),
+        ])
+    b.collection("Where", [
+        ("step", "string", "Bước 1 trên 3"),
+        ("at_class", "boolean", True),
+        ("at_person", "boolean", False),
+        ("at_review", "boolean", False),
+        ("held", "string", ""),
+    ])
+    m.run("proto.settings", {"device": "iPhone 16"})
+    button, _ = make_button(b, 0, 1100)
+    text_button = make_text_button(b, 1240, 1100)
+    field, _ = make_field(b, 0, 1220)
+    row, _ = make_class_row(b, 0, 1400)
+    lane, _ = make_lane(b, 0, 1540)
+
+    W, H = 390, 844
+
+    def column(parent, name, gap=16, padding=None):
+        return b.frame(parent, name, layout="vertical", gap=gap, padding=padding, sizing=("fill", "hug"))
+
+    def btn(parent, label, name):
+        i = b.instance(button, parent, name=name, sizing=("fill", "hug"))
+        b.override(i, "label", label)
+        return i
+
+    def link(parent, label, name):
+        i = b.instance(text_button, parent, name=name)
+        b.override(i, "label", label)
+        return i
+
+    def header(parent):
+        h = column(parent, "Header", gap=4)
+        b.text(h, "Bể bơi phường Sông Mây", "Caption", "muted", name="Place", fill_width=True)
+        b.text(h, "Đăng ký lớp bơi", "Title", "text", name="Title", fill_width=True)
+
+    def classes(parent, d, component):
+        """The three classes, and the line that says what to do when none, or a full one, is tapped."""
+        out = []
+        for i, (name, time, details, places, full) in enumerate(SWIM_CLASSES):
+            c = b.instance(component, parent, name="Class " + name, sizing=("fill", "hug"), props={"Selected": "Full"} if full else None)
+            for layer, chars in (("name", name), ("time", time), ("details", details), ("places", places)):
+                b.override(c, layer, chars)
+            if full:
+                b.on(c, "onClick", [set_var(d + "_message", SWIM_FULL), set_var(d + "_warn", True)])
+            else:
+                b.bind(c, "componentProperties/Selected", d + ("_first" if i == 0 else "_second"))
+                b.on(c, "onClick", [
+                    set_var(d + "_class", name), set_var(d + "_chosen", True), set_var(d + "_warn", False),
+                    set_var(d + "_first", "Yes" if i == 0 else "No"), set_var(d + "_second", "No" if i == 0 else "Yes"),
+                    set_var(d + "_summary", "%s · %s\n%s" % (name, time, details)),
+                ])
+            out.append(c)
+        return out
+
+    def warning(parent, d):
+        t = b.text(parent, SWIM_PICK, "Label", "danger", name="Class message", fill_width=True)
+        b.bind(t, "characters", d + "_message")
+        b.bind(t, "visible", d + "_warn")
+        return t
+
+    def fields(parent, d):
+        out = []
+        for key, label, placeholder, value, error in (
+            ("_name", "Tên người học", "Chạm để nhập tên", "Lê Minh Khang", "Vui lòng nhập tên người học."),
+            ("_phone", "Số điện thoại", "Chạm để nhập số điện thoại", "0900 000 123", "Cần số điện thoại để báo giờ học."),
+        ):
+            i = b.instance(field, parent, name=label, sizing=("fill", "hug"))
+            for layer, chars in (("label", label), ("placeholder", placeholder), ("value", value), ("error", error)):
+                b.override(i, layer, chars)
+            b.bind(i, "componentProperties/State", d + key)
+            b.on(i, "onClick", [set_var(d + key, "Filled")])
+            out.append(i)
+        return out
+
+    def missing(d):
+        """Say what is still missing beside the field it is missing from."""
+        return [when(('%s%s == "Empty"' % (d, k), [set_var(d + k, "Error")])) for k in ("_name", "_phone")]
+
+    def filled(d):
+        return '%s_name == "Filled" and %s_phone == "Filled"' % (d, d)
+
+    # -- Done, the same for all three
+    done = b.frame(name="Done", layout="vertical", gap=12, padding=[96, 24, 32, 24], fill="surface", w=W, h=H, x=1880, y=0,
+                   clip=True, extra={"overflow": "vertical"})
+    b.text(done, "Đã giữ chỗ", "Display", "text", name="Title", fill_width=True)
+    held = b.text(done, "Lớp", "Heading", "accent", name="Class held", fill_width=True)
+    b.bind(held, "characters", "held")
+    b.text(done, "Bể bơi sẽ gọi trước buổi đầu tiên. Bạn có thể đóng trang này.", "Body", "text", name="What comes next", fill_width=True)
+    b.text(done, "Bản mẫu: dữ liệu là giả lập, không có máy chủ.", "Caption", "muted", name="Prototype note", fill_width=True)
+
+    def hold(d):
+        return [set_expr("held", d + "_summary"), nav(done)]
+
+    # -- One page (the original): everything at once, corrected beside where it is missing
+    page = b.frame(name="One page", layout="vertical", gap=24, padding=[24, 24, 32, 24], fill="surface", w=W, h=H, x=0, y=0,
+                   align="spaceBetween", clip=True, extra={"overflow": "vertical"})
+    body = column(page, "Content", gap=20)
+    header(body)
+    pick = column(body, "Classes", gap=8)
+    b.text(pick, "Chọn lớp", "Label", "text", name="Label", fill_width=True)
+    page_classes = classes(pick, "page", row)
+    page_warn = warning(pick, "page")
+    who = column(body, "Learner", gap=12)
+    page_name, page_phone = fields(who, "page")
+    page_hold = btn(column(page, "Footer", gap=8), "Giữ chỗ", "Hold a place")
+    b.on(page_hold, "onClick", [
+        when(("not page_chosen", [set_var("page_message", SWIM_PICK), set_var("page_warn", True)])),
+        *missing("page"),
+        when(("page_chosen and " + filled("page"), hold("page"))),
+    ])
+
+    # -- The two others start as copies of it, so the set knows its source; their content is laid out anew
+    def direction(name, tradeoffs, **record):
+        p = {"source": page, "name": name}
+        p.update(record)
+        node = m.run("design.alternative.create", p)["node"]
+        m.run("design.alternative.update", {"set": "V1", "node": node, "tradeoffs": tradeoffs})
+        for c in m.call("get_node", {"id": node, "depth": 1, "fields": ["name"]})["children"]:
+            m.run("edit.delete", {"ids": [c["id"]]})
+        return node
+
+    steps = direction(
+        "Step by step", constraint="One thing to decide per screen, and every answer kept when going back",
+        changes="The same questions are asked one at a time",
+        question="What should a person settle first when they sign up for a class: everything at once, one thing at a time, or the time?",
+        constraints=["The same three classes, two fields and one button", "390 px phone, works at 320 px and with 200% text",
+                     "The ward pool's colours and type", "A full class is shown and explained, not hidden"],
+        intent="Someone who rarely fills in forms, or is often interrupted: little to read at a time and a last look before sending",
+        tradeoffs="Two more taps, and the class is out of sight while the name is typed (its summary stays)")
+    lanes = direction(
+        "Schedule first", constraint="The time is the largest thing on the screen; no field until a class is picked",
+        changes="The timetable comes first and the fields appear once a class is picked",
+        intent="A family that can only come on certain evenings: whether there is a time that fits is the real decision",
+        tradeoffs="The class name is read second, and a newcomer doesn't see beforehand that a phone number will be asked for")
+
+    # -- Step by step
+    sbody = column(steps, "Content", gap=20)
+    header(sbody)
+    at = b.text(sbody, "Bước 1 trên 3", "Label", "accent", name="Step", fill_width=True)
+    b.bind(at, "characters", "step")
+
+    def go(n):
+        return [set_var("step", "Bước %d trên 3" % n)] + [set_var(v, i == n) for i, v in enumerate(("at_class", "at_person", "at_review"), 1)]
+
+    s1 = column(sbody, "Step 1: class", gap=8)
+    b.text(s1, "Chọn lớp", "Label", "text", name="Label", fill_width=True)
+    step_classes = classes(s1, "steps", row)
+    step_warn = warning(s1, "steps")
+    s2 = column(sbody, "Step 2: learner", gap=12)
+    s2_class = b.text(s2, "Lớp", "Body", "text", name="Class picked", fill_width=True)
+    change_class = link(s2, "‹ Đổi lớp", "Change class")
+    step_name, step_phone = fields(s2, "steps")
+    s3 = column(sbody, "Step 3: review", gap=12)
+    s3_class = b.text(s3, "Lớp", "Heading", "text", name="Class picked", fill_width=True)
+    b.text(s3, "Lê Minh Khang\n0900 000 123", "Body", "text", name="Learner", fill_width=True)
+    change_person = link(s3, "‹ Sửa thông tin", "Change details")
+    for t in (s2_class, s3_class):
+        b.bind(t, "characters", "steps_summary")
+    foot = column(steps, "Footer", gap=8)
+    next1, next2 = btn(foot, "Tiếp tục", "Continue to learner"), btn(foot, "Tiếp tục", "Continue to review")
+    step_hold = btn(foot, "Giữ chỗ", "Hold a place")
+    for ids, var in (([s1, next1], "at_class"), ([s2, next2], "at_person"), ([s3, step_hold], "at_review")):
+        b.bind(ids, "visible", var)
+    b.on(next1, "onClick", when(("steps_chosen", go(2)), (None, [set_var("steps_message", SWIM_PICK), set_var("steps_warn", True)])))
+    b.on(next2, "onClick", missing("steps") + [when((filled("steps"), go(3)))])
+    b.on(change_class, "onClick", go(1))
+    b.on(change_person, "onClick", go(2))
+    b.on(step_hold, "onClick", hold("steps"))
+
+    # -- Schedule first: the pool, edge to edge, a lane per class
+    b.set(lanes, {"padding": [24, 0, 32, 0]})
+    lbody = column(lanes, "Content", gap=16)
+    top = column(lbody, "Top", gap=20, padding=[0, 24, 0, 24])
+    header(top)
+    b.text(top, "Chạm một làn để chọn lớp", "Label", "text", name="What to do", fill_width=True)
+    pool = column(lbody, "Pool", gap=0)
+    lane_classes = classes(pool, "lanes", lane)
+    under = column(lbody, "Under the pool", gap=16, padding=[0, 24, 0, 24])
+    lane_warn = warning(under, "lanes")
+    lform = column(under, "Learner", gap=12)
+    lfoot = column(lanes, "Footer", gap=8, padding=[0, 24, 0, 24])
+    lane_name, lane_phone = fields(lform, "lanes")
+    lane_hold = btn(lfoot, "Giữ chỗ", "Hold a place")
+    b.bind([lform, lane_hold], "visible", "lanes_chosen")
+    b.on(lane_hold, "onClick", missing("lanes") + [when((filled("lanes"), hold("lanes")))])
+
+    m.run("proto.flow.add", {"start": page, "name": "Đăng ký lớp bơi"})
+    b.end_state(done, "The place is held and the class named: the pool calls, nothing is left to do here.")
+
+    # -- The same task in each direction, then what goes wrong in each
+    first = "%s · %s\n%s" % SWIM_CLASSES[0][:3]
+    second = "%s · %s\n%s" % SWIM_CLASSES[1][:3]
+    ends = {"screen": done, "endState": True, "text": [{"node": held, "equals": first}]}
+    task = "A parent holds a place in the Tuesday and Thursday class for a child."
+    b.scenario("One page: hold a place", page, task, [
+        click(page_classes[0], "Picks “Làm quen nước”."), click(page_name, "Fills in the name."), click(page_phone, "Fills in the phone number."),
+        click(page_hold, "Taps “Giữ chỗ”.")], ends)
+    b.scenario("Step by step: hold a place", steps, task, [
+        click(step_classes[0], "Picks “Làm quen nước”."), click(next1, "Goes on.", {"visible": [s2_class], "hidden": [s1]}),
+        click(step_name, "Fills in the name."), click(step_phone, "Fills in the phone number."),
+        click(next2, "Goes on.", {"visible": [s3_class], "text": [{"node": at, "equals": "Bước 3 trên 3"}]}),
+        click(step_hold, "Taps “Giữ chỗ”.")], ends)
+    b.scenario("Schedule first: hold a place", lanes, task, [
+        click(lane_classes[0], "Taps the 18:00 lane: the fields appear.", {"visible": [lane_name, lane_hold]}),
+        click(lane_name, "Fills in the name."), click(lane_phone, "Fills in the phone number."), click(lane_hold, "Taps “Giữ chỗ”.")], ends)
+    b.scenario("One page: what is missing is said beside it", page,
+               "Someone in a hurry taps “Giữ chỗ” first and mends the form without losing their way.", [
+                   click(page_hold, "Taps “Giữ chỗ” on the empty form.", {
+                       "screen": page, "visible": [page_warn],
+                       "variants": [{"instance": page_name, "variant": "Error"}, {"instance": page_phone, "variant": "Error"}]}),
+                   click(page_classes[1], "Picks a class: that message goes.", {"hidden": [page_warn]}),
+                   click(page_name, "Fills in the name."), click(page_phone, "Fills in the phone number."),
+                   click(page_hold, "Taps “Giữ chỗ” again.")],
+               {"screen": done, "text": [{"node": held, "equals": second}]})
+    b.scenario("Step by step: another class, the same answers", steps,
+               "Someone who sees on the last step that the day is wrong changes the class and keeps the name and number.", [
+                   click(step_classes[0], "Picks “Làm quen nước”."), click(next1, "Goes on."),
+                   click(step_name, "Fills in the name."), click(step_phone, "Fills in the phone number."), click(next2, "Goes on."),
+                   click(change_person, "Goes back a step."), click(change_class, "And another.", {"visible": [s1]}),
+                   click(step_classes[1], "Picks “Bơi ếch cơ bản”."),
+                   click(next1, "Goes on.", {"variants": [{"instance": step_name, "variant": "Filled"}, {"instance": step_phone, "variant": "Filled"}]}),
+                   click(next2, "Goes on."), click(step_hold, "Taps “Giữ chỗ”.")],
+               {"screen": done, "text": [{"node": held, "equals": second}]})
+    b.scenario("Step by step: nothing picked", steps, "Someone taps “Tiếp tục” before picking a class.", [
+        click(next1, "Taps “Tiếp tục”.", {"screen": steps, "visible": [step_warn], "text": [{"node": step_warn, "equals": SWIM_PICK}]})])
+    b.scenario("Schedule first: the class is full", lanes, "The Saturday class suits best and has no places left.", [
+        click(lane_classes[2], "Taps the full lane.", {"visible": [lane_warn], "hidden": [lane_hold], "text": [{"node": lane_warn, "equals": SWIM_FULL}]}),
+        click(lane_classes[1], "Takes the Wednesday and Friday lane instead.", {"hidden": [lane_warn], "visible": [lane_hold]}),
+        click(lane_hold, "Taps “Giữ chỗ” too early.", {
+            "variants": [{"instance": lane_name, "variant": "Error"}, {"instance": lane_phone, "variant": "Error"}]}),
+        click(lane_name, "Fills in the name."), click(lane_phone, "Fills in the phone number."), click(lane_hold, "Taps “Giữ chỗ”.")],
+               {"screen": done, "text": [{"node": held, "equals": second}]})
+
+    # -- Design context
+    m.run("design.brief.set", {
+        "audience": "Residents of a fictional ward (Phường Sông Mây) signing up a child, a teenager or themselves for a beginners' "
+                    "swimming class; many use older phones and rarely fill in forms online.",
+        "sponsor": "The ward's pool, which wants every place held by someone who can come at that time, and a number to call.",
+        "job": "Find a class they can come to and hold one place in it.",
+        "context": "On a phone, standing at the pool gate or in the evening at home.",
+        "content": "Three classes with their name, time, days, ages and places left; the learner's name; a phone number.",
+        "format": "A phone screen (390×844). A prototype: the data is simulated and there is no backend; tapping a field stands in for typing.",
+        "tone": "Warm, plain Vietnamese; short sentences; no jargon.",
+        "constraints": ["Vietnamese UI copy with diacritics", "Text contrast at least WCAG AA", "No account or password"],
+        "success": ["The class held is the one that was meant", "Every missing answer is named in words beside where it is missing"],
+    })
+    b.assumption("For most families the time decides which class they can take; the kind of class comes second.", [pool])
+    b.state(page, "error", {"node": page_warn}, "“Giữ chỗ” tapped with no class picked, or a full class tapped: the line says what to do.")
+    b.state(page, "success", {"node": done}, "The place is held; the class and time are repeated.")
+    # The builder's recommendation. It stays a proposal: choosing among directions is for a person.
+    m.run("design.alternative.choose", {
+        "set": "V1", "node": lanes,
+        "rationale": "It might fit the pool gate best: whether a time suits can be read in one look, before anything is asked. It takes as many "
+                     "taps as the one page. This rests on the untested assumption that the time decides; watch five people sign up with "
+                     "each before settling it. The one page is the safer choice if people come for a kind of class."})
+    m.run("design.stage.set", {"stage": "converging"})
+    return {"screens": [page, steps, lanes, done], "overlays": []}
+
+
+# ---------------------------------------------------------------------------------------------
 # Building, the maintainers' acceptance step, and checks
 # ---------------------------------------------------------------------------------------------
 
@@ -1622,6 +1974,7 @@ EXAMPLES = {
     "pantry-dashboard": (pantry_dashboard, {"accent": "#2F6B4F", "accent_pressed": "#24543E", "accent_soft": "#E4F1EA",
                                             "warn": "#8A4B00", "warn_soft": "#FFF1DC"}),
     "bike-repair-booking": (bike_repair_booking, {"accent": "#A34700", "accent_pressed": "#7F3700", "accent_soft": "#FFF1DC"}),
+    "swim-signup-directions": (swim_signup_directions, {"accent": "#0B6E8A", "accent_pressed": "#08566C", "accent_soft": "#E3F2F7"}),
 }
 
 

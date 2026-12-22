@@ -312,7 +312,7 @@ experimental and drops what that format can't hold (variable and conditional act
 
 - [`docs/mcp.md`](docs/mcp.md): every MCP tool, the working document, revisions and errors, design
   context and verification, prompts and resources.
-- [`docs/examples.md`](docs/examples.md): the three example prototypes and how to run their scenarios.
+- [`docs/examples.md`](docs/examples.md): the example prototypes and how to run their scenarios.
 - [`docs/control-protocol.md`](docs/control-protocol.md) and [`docs/cli.md`](docs/cli.md): the app's
   control channel and the command line.
 - [`docs/design/book-to-product.md`](docs/design/book-to-product.md): the research behind the design

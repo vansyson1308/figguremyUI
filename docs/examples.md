@@ -1,6 +1,6 @@
 # Example prototypes
 
-Three example files show the prototype workflow end to end: screens built from components and
+Four example files show the prototype workflow end to end: screens built from components and
 variables, real states reached by interactions, stored scenarios that check them, and a design
 context (brief, assumptions, decisions) that explains them. They are original and their data is
 synthetic: the places, people, prices and stock figures are made up, there is no backend, and
@@ -11,8 +11,9 @@ nothing is sent anywhere.
 | `examples/signup-flow.figcraft` | "Lớp bơi cộng đồng: đăng ký", a sign-up for a ward's community swimming class (Vietnamese UI, phone, 390×844) | Welcome → Sign-up form → Verify code → Done |
 | `examples/pantry-dashboard.figcraft` | "Community pantry stock", a responsive stock dashboard for a neighbourhood food pantry (English, desktop frame designed at 1440×900) | Pantry dashboard, with the Sync toast and Item detail overlays |
 | `examples/bike-repair-booking.figcraft` | "Đặt lịch sửa xe đạp", booking a bike repair (Vietnamese titles, English secondary lines, phone, 390×844) | Choose service → Details → Confirm → Booked |
+| `examples/swim-signup-directions.figcraft` | Three directions for one task, holding a place in a swimming class (Vietnamese UI, phone, 390×844) | One page · Step by step · Schedule first, each → Done |
 
-Each file also holds its components (below the screens; beside them in the dashboard, which grows
+Each of the first three also holds its components (below the screens; beside them in the dashboard, which grows
 tall at phone width), a `Theme` variable collection (colours whose text pairs pass WCAG AA), text
 styles, a collection of prototype state variables, one flow start, five to seven stored scenarios,
 three untested assumptions and three decisions with the options they rejected, the states its
@@ -43,7 +44,7 @@ or without a client, as the user, with a script for `figguremyui-cli run`:
 The scenarios run on the simulator (`proto.simulate`): it follows the player's rules for which
 state comes next, not timing, scrolling or devices (each result lists what it leaves out in
 `notModelled`), and sends each step to its layer whatever covers it: `hitTest: true` asks whether a
-pointer would reach it too, and in the three examples it would at every step. A pass says the
+pointer would reach it too, and in the examples it would at every step. A pass says the
 prototype reaches that state, not that a person used it.
 
 ## What is simulated
@@ -124,6 +125,38 @@ declared: nothing in this flow can have nothing to show, so at stage `ready` `st
 would ask that question of Confirm, on purpose, for a person to answer. Required element R1: the
 estimated price on the summary before booking, linked to the Value text of the
 estimated-price row on Confirm.
+
+### Swimming sign-up, three directions (`swim-signup-directions.figcraft`)
+
+![The three directions side by side, with a class picked in the last](images/m12-three-directions.png)
+
+One question, three answers to compare: what should a person settle first, everything at once, one
+thing at a time, or the time? The original and two alternatives (`design.alternative.create`) show
+the same three classes (one is full), ask for the same name and phone number and end on the same
+screen.
+
+| Direction | The one thing it changes | Taps to hold a place | What it gives up |
+|---|---|---|---|
+| One page (the original) | — | 4 | The class and the form compete for the first look |
+| Step by step | The same questions, one at a time | 6 | Two more taps; the class is a summary while the name is typed |
+| Schedule first | The timetable leads, the fields appear once a class is picked | 4 | The class name is read second; the phone number comes as news |
+
+`design.alternative.compare {"set": "V1"}` measures the rest: what each changed against the original,
+what it kept, and which texts wait in another state (`textsInOtherStates`) rather than being left
+out. The lanes of the third are the pool's: the float line separates one class from the next, and
+is used nowhere else. The builder, an agent, recommends the third **as a proposal** (decision D1): it
+rests on an assumption nobody has tested, that the time decides, and the file leaves the choice to a
+person. Its seven scenarios walk the same task in each direction, then an empty form, another class
+chosen from the last step with the answers kept, and a full class.
+
+## Parts made twice
+
+`design.duplicates` pairs components by what they are made of: the same tree of layers, and the same
+bindings or names on it. A look is never a reason (two buttons may be alike on purpose, and how a
+pair is painted is listed as a difference). In these files it finds none. Duplicate the Button of
+`signup-flow` and round its corners, and it pairs the two; `design.consolidate.preview {"keep": …,
+"replace": …, "picture": true}` draws the buttons in use before and after and lists any text, link or
+variant that would be lost, and `design.consolidate` refuses while there is one.
 
 ## Other widths, longer texts
 

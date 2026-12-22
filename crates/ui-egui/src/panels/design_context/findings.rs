@@ -346,7 +346,7 @@ fn add_form(app: &mut FigApp, ui: &mut Ui, cx: &Cx, slot: &mut Option<Form>) {
     }
     ui.add_space(4.0);
     let feedback = f.pick[0] == 1;
-    let [label, message, evidence, suggestion, source] = &mut f.text;
+    let [label, message, evidence, suggestion, source, _] = &mut f.text;
     draft(ui, cx.id("finding label"), tr("A short label for it"), label, 1, focus);
     draft(ui, cx.id("finding message"), tr("What is the problem?"), message, 2, false);
     let observed = if feedback { tr("What did the person say, in their words?") } else { tr("What was observed?") };

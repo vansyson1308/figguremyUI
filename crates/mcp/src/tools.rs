@@ -1400,7 +1400,7 @@ fn run_command(b: &mut dyn Backend, a: &Map<String, Value>, ctx: &mut Ctx, befor
     {
         ctx.acted_on = before.and_then(|docs| docs.iter().find(|d| d.index == Some(i))).map(|d| d.id);
     }
-    let v = exec(b, cmd, conditional(a, params))?;
+    let mut v = exec(b, cmd, conditional(a, params))?;
     ctx.note(b);
     // A file opened, made or read again is the working document from here on (a reverted file is
     // the same document to the caller, under the id the engine gave it anew); the command's own
@@ -1410,6 +1410,16 @@ fn run_command(b: &mut dyn Backend, a: &Map<String, Value>, ctx: &mut Ctx, befor
     {
         ctx.moved = Some(id);
         ctx.changed = v.get("revision").and_then(Value::as_u64).map(|r| (id, r)).or(ctx.changed.filter(|(d, _)| *d == id));
+    }
+    // The picture of a preview is for looking at: it follows the facts as image content.
+    if cmd == "design.consolidate.preview"
+        && let Ok(bytes) = decode_data(&v)
+        && let Some(o) = v.as_object_mut()
+    {
+        o.remove("data");
+        let mut out = ToolResult::json(&v);
+        out.content.push(json!({"type": "image", "data": base64::engine::general_purpose::STANDARD.encode(&bytes), "mimeType": "image/png"}));
+        return Ok(out);
     }
     Ok(ToolResult::json(&v))
 }

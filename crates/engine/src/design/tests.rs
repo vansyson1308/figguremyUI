@@ -4,6 +4,7 @@
 mod alternatives;
 mod checks;
 mod context;
+mod duplicates;
 mod findings;
 mod impact;
 mod required;
@@ -107,7 +108,7 @@ fn strings(v: &Value) -> Vec<String> {
 }
 
 /// Every `design.*` command with whether it is an undo step: reading and checking never are.
-const COMMANDS: [(&str, bool); 33] = [
+const COMMANDS: [(&str, bool); 36] = [
     ("design.get", false),
     ("design.forNode", false),
     ("design.brief.set", true),
@@ -141,6 +142,9 @@ const COMMANDS: [(&str, bool); 33] = [
     ("design.alternative.choose", true),
     ("design.alternative.remove", true),
     ("design.impact", false),
+    ("design.duplicates", false),
+    ("design.consolidate.preview", false),
+    ("design.consolidate", true),
 ];
 
 #[test]
@@ -157,7 +161,7 @@ fn every_design_command_is_registered_and_documents_its_parameters() {
     assert!(err(&mut s, "design.finding.add", json!({"kind": "judgement", "rule": "x", "mesage": "typo"})).contains("`mesage`"));
     assert_eq!(
         crate::cmd::param_names("design.alternative.create"),
-        Some(&["source", "name", "constraint", "intent", "set", "question", "constraints"][..])
+        Some(&["source", "name", "constraint", "changes", "intent", "set", "question", "constraints"][..])
     );
     assert_eq!(crate::cmd::param_names("design.check"), Some(&["scope", "rules"][..]));
 }
