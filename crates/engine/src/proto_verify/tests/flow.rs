@@ -449,6 +449,7 @@ fn the_rules_are_listed_for_design_check_and_follow_its_scope() {
             "flow.unreachable",
             "flow.noStart",
             "scenario.fails",
+            "scenario.blocked",
             "scenario.none",
             "scenario.unvisited",
             "states.none",

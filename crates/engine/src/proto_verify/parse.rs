@@ -156,8 +156,8 @@ pub(super) fn expect(cmd: &str, v: &Value, at: &str) -> Result<Expect> {
     Ok(e)
 }
 
-/// The gesture named `name`.
-fn gesture(cmd: &str, v: &Value, at: &str) -> Result<Gesture> {
+/// The gesture named `v`.
+pub(super) fn gesture(cmd: &str, v: &Value, at: &str) -> Result<Gesture> {
     let found = v.as_str().and_then(|name| GESTURES.iter().find(|(id, _)| *id == name));
     found.map(|(_, g)| *g).ok_or_else(|| {
         let names: Vec<&str> = GESTURES.iter().map(|(id, _)| *id).collect();

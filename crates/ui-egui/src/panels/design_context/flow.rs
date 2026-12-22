@@ -12,7 +12,7 @@ use serde_json::{Value, json};
 
 use super::findings::found;
 use super::{
-    Cx, act, author_name, authorship, body, button, chip, entry, flow_row, go_to, heading, keep, link, pad, part, primary, quiet, refusal_for,
+    Cx, act, author_name, authorship, body, button, chip, entry, flow_row, go_to, heading, keep, link, pad, part, primary, quiet, reach, refusal_for,
     steps_text, strong,
 };
 use crate::FigApp;
@@ -62,9 +62,10 @@ pub(super) fn show(app: &mut FigApp, ui: &mut Ui, cx: &Cx) {
     super::states::show(app, ui, cx);
 }
 
-/// Run `proto.scenario.run` (one scenario, or all) and keep what it answered.
+/// Run `proto.scenario.run` (one scenario, or all) and keep what it answered. A person pressing
+/// Run wants to know what a person would meet, so every step is hit-tested too (`reach.rs`).
 fn run(app: &mut FigApp, id: Option<&str>) {
-    let params = id.map_or_else(|| json!({}), |id| json!({"id": id}));
+    let params = id.map_or_else(|| json!({"hitTest": true}), |id| json!({"id": id, "hitTest": true}));
     if let Some(result) = act(app, id.unwrap_or("scenarios"), "proto.scenario.run", params) {
         keep(app, result, |r, ran| r.scenario_run = Some(ran));
         // What the scenarios show of the declared states goes with them.
@@ -139,6 +140,7 @@ fn scenario(app: &mut FigApp, ui: &mut Ui, cx: &Cx, s: &Scenario) {
     if let Some(r) = &result {
         ui.add_space(4.0);
         outcome(ui, r, s.steps.len());
+        reach::summary(app, ui, cx, &s.id, r);
     }
     let open = app.ui.context.unfolded.contains(&s.id);
     ui.add_space(4.0);
@@ -168,6 +170,7 @@ fn scenario(app: &mut FigApp, ui: &mut Ui, cx: &Cx, s: &Scenario) {
             }
             if let Some(ran) = ran {
                 step_result(ui, ran);
+                reach::step(ui, ran);
             }
             ui.add_space(2.0);
         }
@@ -182,9 +185,13 @@ pub(super) fn simulated(result: &Value) -> Option<(String, String)> {
         return None;
     }
     let left_out: Vec<&str> = result["notModelled"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-    let short: Vec<&str> = left_out.iter().map(|s| not_modelled_short(s)).collect();
+    // What a pointer reaches was worked out for this run, and is said step by step.
+    let tested = |s: &str| result["hitTest"].is_object() && s.starts_with(HIT_TESTING);
+    let short: Vec<&str> = left_out.iter().filter(|s| !tested(s)).map(|s| not_modelled_short(s)).collect();
     Some((trf("Simulated (not modelled: {items})", &[("items", &short.join("; "))]), left_out.join("\n")))
 }
+
+const HIT_TESTING: &str = tr_noop("pointer hit-testing");
 
 /// The short forms of what the simulator leaves out (`proto_verify::NOT_MODELLED`, each up to
 /// its explanation), as the panel names them in the UI language.
@@ -193,7 +200,7 @@ pub(crate) const NOT_MODELLED_SHORT: [&str; 8] = [
     tr_noop("scroll position"),
     tr_noop("drag direction"),
     tr_noop("the device frame and responsive resizing"),
-    tr_noop("pointer hit-testing"),
+    HIT_TESTING,
     tr_noop("a gesture step is one trigger"),
     tr_noop("the player's own keys"),
     tr_noop("widgets"),

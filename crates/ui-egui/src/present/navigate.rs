@@ -1,4 +1,4 @@
-use super::scroll::{apply_scroll, clamp_scroll, fit_viewport, page_settings, raise_fixed, viewport};
+use super::scroll::{clamp_scroll, page_settings, viewport};
 use super::{Anim, Arc, Document, Easing, NodeId, Presenter, Scroller, Snapshot, Transition, Trigger, Value, Visit, json};
 
 impl Presenter {
@@ -71,14 +71,7 @@ impl Presenter {
     /// when the prototype is responsive (its constraints and auto layout respond), instances
     /// playing their variants' interactions and fixed layers on top.
     pub(super) fn relayout(&mut self) {
-        let mut d = self.design.clone();
-        if let Some(d) = d.as_mut() {
-            if let Some(size) = self.fit {
-                figcraft_engine::cmd::proto::respond(d, self.current, size);
-            }
-            figcraft_engine::proto_run::play_interactions(d);
-            raise_fixed(d);
-        }
+        let d = self.design.as_ref().map(|d| figcraft_engine::proto_view::lay_out(d, self.current, self.fit));
         self.uses_pads = d.as_ref().is_some_and(figcraft_doc::proto::uses_gamepad);
         self.doc = d;
         self.rev += 1;
@@ -112,10 +105,7 @@ impl Presenter {
             return Some(d.clone());
         }
         let doc = self.doc.as_ref()?;
-        let mut d = apply_scroll(doc, &self.scroll);
-        if let Some(vp) = viewport(doc, self.current) {
-            fit_viewport(&mut d, self.current, vp);
-        }
+        let d = figcraft_engine::proto_view::show(doc, self.current, &self.scroll);
         self.display = Some((self.rev, d.clone()));
         Some(d)
     }

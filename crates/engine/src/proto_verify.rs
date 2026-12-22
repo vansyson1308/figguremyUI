@@ -19,11 +19,13 @@ use serde_json::{Value, json};
 use crate::check::Rule;
 use crate::cmd::CommandSpec;
 use crate::params::{bool_of, get, opt_id};
+use crate::proto_hit::Detail;
 use crate::{Result, Session, bad, spec};
 
 mod check;
 mod end_state;
 mod flow;
+mod hit;
 mod parse;
 mod run;
 pub use run::{KNOWN_DIFFERENCES, NOT_MODELLED};
@@ -56,7 +58,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "proto.check",
             "Check prototype flow",
-            "{page? (a page id; default: the current page)}  the page's prototype as a graph, without changing or playing anything → {page, prototyped (a flow start is declared, a screen plays an action that moves between screens, or another page leads here), starts: [{frame, name, source: flow|firstFrame|otherPage (an interaction on another page navigates here), flow}], screens: [{id, name, reachable, endState (declared and accepted by a person), endStateProposedBy? (the AI agent whose declaration waits to be accepted), deadEnd, overlay, component (a component or component set: never a start, dead end or unreachable), out: [{from, fromName, trigger, action, to?, toName?, key?, ms?}]}], states: [the states declared for the page's frames, as proto.state.list gives them], problems: [{rule, severity, nodes, subject? (what it is about when that isn't the layers), message, evidence, suggestion}], ok}. The page is read as the player has it: instances play their main components' interactions, wherever those live. Every interaction on a screen is an edge (all branches of a conditional and every variant a change-to leads to count as possible), so `reachable` means an interaction leads there, not that a viewer will get there. `screens` is complete whether or not there are problems. Rules: flow.brokenTarget, flow.deadEnd, flow.trappedOverlay, flow.unreachable, flow.noStart, scenario.fails, scenario.none, scenario.unvisited (design.check.rules describes each; the states.* rules run in design.check). `ok` says only that these rules found no blocker or major problem; it doesn't say the prototype is right",
+            "{page? (a page id; default: the current page)}  the page's prototype as a graph, without changing or playing anything → {page, prototyped (a flow start is declared, a screen plays an action that moves between screens, or another page leads here), starts: [{frame, name, source: flow|firstFrame|otherPage (an interaction on another page navigates here), flow}], screens: [{id, name, reachable, endState (declared and accepted by a person), endStateProposedBy? (the AI agent whose declaration waits to be accepted), deadEnd, overlay, component (a component or component set: never a start, dead end or unreachable), out: [{from, fromName, trigger, action, to?, toName?, key?, ms?}]}], states: [the states declared for the page's frames, as proto.state.list gives them], problems: [{rule, severity, nodes, subject? (what it is about when that isn't the layers), message, evidence, suggestion}], ok}. The page is read as the player has it: instances play their main components' interactions, wherever those live. Every interaction on a screen is an edge (all branches of a conditional and every variant a change-to leads to count as possible), so `reachable` means an interaction leads there, not that a viewer will get there. `screens` is complete whether or not there are problems. Rules: flow.brokenTarget, flow.deadEnd, flow.trappedOverlay, flow.unreachable, flow.noStart, scenario.fails, scenario.blocked, scenario.none, scenario.unvisited (design.check.rules describes each; the states.* rules run in design.check). `ok` says only that these rules found no blocker or major problem; it doesn't say the prototype is right",
             false,
             check::check
         ),
@@ -117,10 +119,21 @@ pub fn specs() -> Vec<CommandSpec> {
                 steps_doc!(),
                 ", expect? ",
                 expect_doc!(),
-                " (checked after the last step), stopOnFailure? (default true: stop at the first step that fails)}  plays the steps headless on a copy of the file, which never changes. The result is the simulator's: it follows the player's rules for what state comes next, and nobody watched the player do it → {passed, simulated: true, notModelled: [what the simulator leaves out], knownDifferences: [where the simulator and the app's player still differ], start, state: {screen, screenName, overlays: [{id, name}], history, variables (those the run changed), modes, variants: [{instance, component, name}], endState}, steps: [{index, action, note?, fired, effects, problem?, failures, state: {screen, screenName, overlays}}], failures (of the final expect), failedStep?, stepsTaken, screens (the screens it went through, each once, in the order first shown: the start, then the screen after each step that ran; overlays aren't screens), screenCount}. A step fails when it can't run (the layer isn't on what shows: the top overlay if one is open, else the screen), when a gesture or key sets nothing off, when an action can't run, or when its expect doesn't hold. A gesture reaches the first interaction with its trigger on the layer or a layer around it; hover and press last until the next step; wait fires every pending after-delay; scrolling, timing, devices and the player's own keys aren't simulated"
+                " (checked after the last step), stopOnFailure? (default true: stop at the first step that fails), hitTest? (true: also ask of every step made with the pointer whether a pointer would reach its layer, in the state before the step), viewport? ({width, height}: the screen the hit test looks at; default the page's device, else the frame's size; needs hitTest)}  plays the steps headless on a copy of the file, which never changes. The result is the simulator's: it follows the player's rules for what state comes next, and nobody watched the player do it → {passed, simulated: true, notModelled: [what the simulator leaves out], knownDifferences: [where the simulator and the app's player still differ], start, state: {screen, screenName, overlays: [{id, name}], history, variables (those the run changed), modes, variants: [{instance, component, name}], endState}, steps: [{index, action, note?, fired, effects, problem?, failures, state: {screen, screenName, overlays}, hit? (with hitTest: as proto.hitTest answers)}], hitTest? ({tested, verified, contradicted, inconclusive, unsupported, method, limits}: how many steps a pointer reaches; it never changes `passed`, which is about the state rules), failures (of the final expect), failedStep?, stepsTaken, screens (the screens it went through, each once, in the order first shown: the start, then the screen after each step that ran; overlays aren't screens), screenCount}. A step fails when it can't run (the layer isn't on what shows: the top overlay if one is open, else the screen), when a gesture or key sets nothing off, when an action can't run, or when its expect doesn't hold. A gesture reaches the first interaction with its trigger on the layer or a layer around it; hover and press last until the next step; wait fires every pending after-delay; scrolling, timing, devices and the player's own keys aren't simulated"
             ),
             false,
             simulate
+        ),
+        spec!(
+            hit::CMD,
+            "Test what a pointer reaches",
+            concat!(
+                "{target? (a layer id: does a pointer over it reach it?), gesture? (click|hover|press|mouseEnter|mouseLeave|mouseDown|mouseUp; default click), at? ({x, y, from? (layer: page units from the top-left of what shows of the target, the default | screen: from the top-left of the screen that shows the prototype)}: test this one point; default: the target's middle, then its roomiest free part), start? (a top-level frame id; default: the target's own screen without steps, else as proto.simulate), steps? ",
+                steps_doc!(),
+                " (taken first, to the state to look at; one that fails is an error), viewport? ({width, height}: the screen; default the page's device, else the frame's size), scroll? ([{frame, x, y}]: how far frames are scrolled; default: at their tops, and scrolled to the target when it can't be reached there)}  works out from the layout, by the player's own rules, which layer takes the gesture there. Without target, `at` with from: screen names what takes it at that point. Nothing is changed or played, and no pointer event is sent → {verdict: verified (the point reaches it) | contradicted (it doesn't, and `blockers` or `reason` says why) | inconclusive (what was tried missed, something wasn't tried) | unsupported (hidden, nothing reacts, a drag), reason (reached|partlyCovered|afterScroll|sameOutcome|pointMissed|covered|coveredWhereTried|underOverlay|offScreen|noOutside|notShowing|noReaction|notAPointerTest|tooManyLayers), message, gesture, target: {id, name}, expects? (the layer around the target whose interaction is meant), tested: [{screen: [x, y], inLayer: [x, y], receiver: {id, name}|null, reached}], reach: {fraction (0 to 1: the part of what shows of the target that is reached), free? [x, y, width, height]}, blockers: [{id, name, relation: over|inside|around|overlay, share (0 to 1)}], drawnAbove? (layers painted over the point that let the input through: only a layer that reacts to the gesture takes it), area: [x, y, width, height] (on the screen), frame, viewport: {width, height, source: given|device|frame}, scroll?, expected?: {screen, overlays}, actual? (what the tested point leads to instead), start, stepsTaken, simulated: true, method: geometry, limits: [what it doesn't look at]}"
+            ),
+            false,
+            hit::hit_test
         ),
         spec!(
             "proto.scenario.add",
@@ -159,7 +172,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "proto.scenario.run",
             "Run scenarios",
-            "{id? (a scenario id: S1; default: every stored scenario)}  runs them headless on a copy of the file, each stopping at its first failing step; simulated, as proto.simulate → {passed (no scenario failed), simulated: true, notModelled: [what the simulator leaves out], knownDifferences: [where it and the player still differ], total, failed, results: [{id, name, passed, failedStep? (index), failures (of that step, else of the final expect), steps (as proto.simulate), stepsTaken, screens, screenCount (as proto.simulate)}]}",
+            "{id? (a scenario id: S1; default: every stored scenario), hitTest? (true: also ask of every step made with the pointer whether a pointer would reach its layer), viewport? ({width, height}: the screen the hit test looks at; needs hitTest)}  runs them headless on a copy of the file, each stopping at its first failing step; simulated, as proto.simulate → {passed (no scenario failed), simulated: true, notModelled: [what the simulator leaves out], knownDifferences: [where it and the player still differ], total, failed, results: [{id, name, passed, failedStep? (index), failures (of that step, else of the final expect), steps (as proto.simulate), stepsTaken, screens, screenCount (as proto.simulate), hitTest? (counts for its steps)}], hitTest? (counts for all of them; `passed` and `failed` stay about the state rules)}",
             false,
             scenario::run_stored
         ),
@@ -182,13 +195,14 @@ fn simulate(s: &mut Session, p: &Value) -> Result<Value> {
             .ok_or_else(|| bad(cmd, format!("`stopOnFailure` must be true or false (got {})", figcraft_format::clip(&v.to_string(), 40))))?,
         None => true,
     };
+    let look = hit::option(cmd, p)?;
     let ds = s.ds()?;
     let start = match opt_id(cmd, p, "start")? {
         Some(id) => id,
         None => crate::cmd::proto::default_start(ds).ok_or_else(|| bad(cmd, "no frame to start at: the page has no top-level frame"))?,
     };
     let sim = crate::proto_sim::Sim::new(&ds.doc, start).map_err(|why| bad(cmd, format!("`start`: {why}")))?;
-    let r = run::play(sim, &steps, &expect, stop);
+    let r = run::play(sim, &steps, &expect, run::Play { stop_on_failure: stop, look: look.as_ref().map(|l| (l, Detail::Full)) });
     let mut out = json!({
         "passed": r.passed,
         "simulated": true,
@@ -204,6 +218,9 @@ fn simulate(s: &mut Session, p: &Value) -> Result<Value> {
     });
     if let (Some(o), Some(i)) = (out.as_object_mut(), r.failed_step) {
         o.insert("failedStep".into(), json!(i));
+    }
+    if let (Some(o), Some(_)) = (out.as_object_mut(), look) {
+        o.insert("hitTest".into(), hit::totals([&r]));
     }
     Ok(out)
 }

@@ -205,6 +205,27 @@ pub fn pointer_trigger(t: &Trigger) -> bool {
     !matches!(t, Trigger::AfterDelay { .. } | Trigger::KeyPress { .. })
 }
 
+/// The visible layers of the screen `root` (a presented frame or overlay), bottom-most first as
+/// they are painted (an auto layout frame may paint its first child on top), with their bounds on
+/// the page clipped by the frames around them that clip content. A layer clipped away whole comes
+/// with an empty rectangle.
+fn clipped_layers(doc: &Document, root: NodeId, mut each: impl FnMut(NodeId, Rect)) {
+    // Layers still to come, each with the clip of the clipping frames around it (inside `root`).
+    let mut stack: Vec<(NodeId, Option<Rect>)> = vec![(root, None)];
+    while let Some((id, clip)) = stack.pop() {
+        let Some(n) = doc.node(id).filter(|n| n.visible) else { continue };
+        let bounds = doc.world_bounds(id);
+        if let Some(b) = bounds {
+            each(id, clip.map_or(b, |c| c.intersect(b)));
+        }
+        let own = match (clip, bounds) {
+            (c, Some(b)) if n.clip && n.kind.is_frame_like() => Some(c.map_or(b, |c| c.intersect(b))),
+            (c, _) => c,
+        };
+        stack.extend(n.paint_order().rev().map(|c| (c, own)));
+    }
+}
+
 /// The hotspots of the screen `root` (a presented frame or overlay): its visible layers with
 /// interactions a person sets off with the pointer ([`pointer_trigger`]; a frame that only moves
 /// on after a delay is no hotspot, QC-12), bottom-most first, with their bounds on the page
@@ -212,37 +233,24 @@ pub fn pointer_trigger(t: &Trigger) -> bool {
 /// where nothing reacts).
 pub fn hotspots(doc: &Document, root: NodeId) -> Vec<(NodeId, Rect)> {
     let mut out = Vec::new();
-    // Each visible layer's clip: its bounds cut by the clipping frames around it (inside `root`).
-    let mut clips: HashMap<NodeId, Option<Rect>> = HashMap::new();
-    for id in doc.subtree(root) {
-        let Some(n) = doc.node(id) else { continue };
-        let parent_clip = match n.parent.filter(|_| id != root) {
-            Some(p) => match clips.get(&p) {
-                Some(c) => *c,
-                // The parent is hidden.
-                None => continue,
-            },
-            None => None,
-        };
-        if !n.visible {
-            continue;
+    clipped_layers(doc, root, |id, r| {
+        let pointed = || doc.node(id).is_some_and(|n| n.interactions.iter().any(|it| pointer_trigger(&it.trigger)));
+        if r.width() > 0.0 && r.height() > 0.0 && pointed() {
+            out.push((id, r));
         }
-        let bounds = doc.world_bounds(id);
-        let own = match (parent_clip, bounds) {
-            (Some(c), Some(b)) if n.clip && n.kind.is_frame_like() => Some(c.intersect(b)),
-            (None, Some(b)) if n.clip && n.kind.is_frame_like() => Some(b),
-            (c, _) => c,
-        };
-        clips.insert(id, own);
-        if !n.interactions.iter().any(|it| pointer_trigger(&it.trigger)) {
-            continue;
-        }
-        let Some(b) = bounds else { continue };
-        let r = parent_clip.map_or(b, |c| c.intersect(b));
+    });
+    out
+}
+
+/// What shows of each visible layer of the screen `root`, bottom-most first: its bounds on the
+/// page clipped as [`hotspots`] clips them. Layers clipped away whole are left out.
+pub fn shown_layers(doc: &Document, root: NodeId) -> Vec<(NodeId, Rect)> {
+    let mut out = Vec::new();
+    clipped_layers(doc, root, |id, r| {
         if r.width() > 0.0 && r.height() > 0.0 {
             out.push((id, r));
         }
-    }
+    });
     out
 }
 

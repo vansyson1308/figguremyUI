@@ -485,6 +485,41 @@ fn scenarios_run_and_show_the_step_that_failed_and_the_flow_check_lists_facts() 
     assert_eq!(w.design().scenarios.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), ["S2"]);
 }
 
+/// A step that works when it is sent to its button, and that nobody can make with a pointer: the
+/// panel says so beside "Passed", names what is in the way in the interface's language, shows
+/// where, and stops saying it once the design is repaired.
+#[test]
+fn a_scenario_that_passes_over_a_covered_button_says_what_covers_it() {
+    let (mut s, home, done, go) = two_screens();
+    let notice = idv(&ex(&mut s, "frame.create", json!({"x": 0, "y": 0, "width": 360, "height": 640, "parent": home, "name": "Notice"})));
+    ex(&mut s, "proto.interaction.add", json!({"id": notice, "trigger": {"type": "onClick"}, "actions": [{"type": "scrollTo", "dest": go}]}));
+    ex(&mut s, "proto.scenario.add", json!({"name": "Continue", "start": home, "steps": [{"click": go}], "expect": {"screen": done}}));
+    let mut w = Win::new(s);
+    w.open(Section::Flow);
+    w.button("Run all");
+    let result = w.shown()["scenarioRun"]["results"][0].clone();
+    assert_eq!((&result["passed"], &result["outOfReach"]), (&json!(true), &json!([{"step": 0, "reason": "covered", "layer": go, "cover": notice}])));
+    assert!(w.says("Passed") && w.says("A pointer can't do this"), "both are said: {:?}", w.texts());
+    let sentence = "“Continue” is covered by “Notice” where it was tried, and no other part of it is free.";
+    assert!(w.says(sentence), "{:?}", w.texts());
+    // Numbers and the engine's words only when asked for.
+    let raw = w.run("proto.hitTest", json!({"target": go}))["message"].as_str().unwrap().to_string();
+    assert!(!w.says(&raw) && !w.says("Tried at"));
+    w.button("Details");
+    assert!(w.says(&raw) && w.says("Tried at") && w.says("nobody tried it"));
+    // What there is to move is selected, and the canvas marks both.
+    w.button("Show it on the canvas");
+    assert_eq!(w.app.session.selection(), vec![notice]);
+    let pointed = w.shown()["pointed"].clone();
+    assert_eq!((&pointed["layer"], &pointed["cover"]), (&json!(go), &json!(notice)), "{pointed}");
+    assert!(pointed["point"].is_array(), "{pointed}");
+    // An ordinary edit: the mark was about the file as it was.
+    w.run("node.set", json!({"id": notice, "props": {"y": 2000}}));
+    assert_eq!(w.shown()["pointed"], Value::Null);
+    w.button("Run all");
+    assert!(w.says("Passed") && !w.says("A pointer can't do this"), "{:?}", w.texts());
+}
+
 #[test]
 fn checks_run_are_stored_and_settled_by_running_them_again() {
     let (mut s, home, ..) = two_screens();
@@ -847,7 +882,7 @@ fn scenarios_say_who_wrote_them_and_a_run_says_it_was_simulated() {
     let run = w.shown()["scenarioRun"].clone();
     assert_eq!(run["simulated"], json!(true));
     assert_eq!(run["notModelled"].as_array().map(Vec::len), Some(figcraft_engine::proto_verify::NOT_MODELLED.len()));
-    let line = "Simulated (not modelled: animation and timing; scroll position; drag direction; the device frame and responsive resizing; pointer hit-testing; a gesture step is one trigger; the player's own keys; widgets)";
+    let line = "Simulated (not modelled: animation and timing; scroll position; drag direction; the device frame and responsive resizing; a gesture step is one trigger; the player's own keys; widgets)";
     assert!(w.says(line), "one quiet line, so a pass isn't read as a watched session: {:?}", w.texts());
 }
 

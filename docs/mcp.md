@@ -414,8 +414,8 @@ a later step can use `{"$step": 0, "field": "ids/0"}` to target the first match.
 | `design_context {}` | Why the file is the way it is (`design.get`): the brief, the stage, assumptions, decisions, scenarios, end states, findings, alternatives and links to layers that are gone. Read it before designing and before reporting (see Design context and verification below). |
 | `check_design {scope?, rules?, record?}` | The design measured by deterministic rules (`design.check`): `findings`, `summary`, the `rules` that ran with the standard each cites, the rules `skipped` at the file's stage, the `stage`, and `warnings` (what the whole run can't see, e.g. a session without fonts). `record: true` also stores the findings (`design.check.record`) and adds `recorded` and `stored` (the stored findings with their ids). Not a quality score. |
 | `check_prototype {page?}` | The page's prototype as facts (`proto.check`): `prototyped`, `starts`, `screens` (reachable, end state, dead end, outgoing interactions), `problems` and `ok`. Nothing is played or changed. |
-| `simulate_prototype {start?, steps, expect?, stopOnFailure?, image?, scale?}` | Steps played without a window on a copy of the file (`proto.simulate`): the state they lead to and what each step set off. `image: true` adds a PNG of the final state as image content (`proto.snapshot`) and `image: {format, width, height, scale}` to the JSON. Each result says `simulated: true`, lists what the simulator leaves out (`notModelled`) and where it still differs from the app's player (`knownDifferences`): a pass says the state rules produced that state, not that a person used it. |
-| `run_scenarios {id?}` | The stored scenarios run on the simulator (`proto.scenario.run`): `passed`, `total`, `failed` and each result with its failed step. `total: 0` is nothing run, not a pass. |
+| `simulate_prototype {start?, steps, expect?, stopOnFailure?, hitTest?, viewport?, image?, scale?}` | Steps played without a window on a copy of the file (`proto.simulate`): the state they lead to and what each step set off. `image: true` adds a PNG of the final state as image content (`proto.snapshot`) and `image: {format, width, height, scale}` to the JSON. Each result says `simulated: true`, lists what the simulator leaves out (`notModelled`) and where it still differs from the app's player (`knownDifferences`): a pass says the state rules produced that state, not that a person used it. `hitTest: true` also says of every pointer step whether a pointer would reach its layer (`hit`; see [What a pointer reaches](#what-a-pointer-reaches)). |
+| `run_scenarios {id?, hitTest?, viewport?}` | The stored scenarios run on the simulator (`proto.scenario.run`): `passed`, `total`, `failed` and each result with its failed step. `total: 0` is nothing run, not a pass. `hitTest: true` as in `simulate_prototype`. |
 | `open_file {path, variables?, reload?}` / `save_file {path?}` | Open `.figcraft`, `.json` (Figgure My UI JSON or REST API file JSON with its variables, see below), `.fig` or FigJam `.jam` (best effort, see below), `.sketch` (Sketch 48 and newer, best effort), `.svg` (see Importing SVG below) or an image; save as `.figcraft`. `open_file` returns `opened` (for a file opened anew, a `summary` of `name`, `pages`, `layers` and `images`, and `warnings` or `repairs`; a file that was already open gives its `index`, with `stale: true` when the file changed on disk since that tab read or saved it; `reload: true` reads it again into the tab, refused while the tab has unsaved changes) and the document's `document` outline. |
 | `undo {others?, ifRevision?}` / `redo {others?, ifRevision?}` | Step through history: the agent's own steps. A step the user or another agent made, or a change of theirs with no undo step made after the agent's step, is refused (code `otherAuthor`, naming it and its author): leave it, or ask them; pass `others: true` only if the person asked you to take back their step. |
 | `pointer {kind, x, y, to?, steps?, tool?, shift, alt, cmd, pressure?, pressureTo?}` | Mouse gestures in page coordinates with the current tool: `click`, `double`, `drag`, `down`, `move`, `up`, `hover`. A dragged layer drops into the frame or auto layout slot under the pointer, except one inside a group, a boolean group or an instance (outside its slots), which only moves. `pressure` (0–1) is pen pressure; a drag goes from `pressure` to `pressureTo` (see Brushes and pen pressure). The gestures act on the editor canvas, never on a prototype that is playing (see Design context and verification below). |
@@ -1510,9 +1510,9 @@ Headless (one session, no windows) and in the browser the two commands do nothin
  "workingDocument": {"id": 1, "name": "Untitled", "revision": 1, "front": true},
  "documents": [{"id": 1, "name": "Untitled", "revision": 1, "front": true}],
  "commands": 696,
- "features": {"prototypeSimulator": true, "prototypeSnapshot": true, "scenarios": true, "flowCheck": true,
+ "features": {"prototypeSimulator": true, "prototypeSnapshot": true, "pointerHitTest": true, "scenarios": true, "flowCheck": true,
               "designContext": true, "declaredStates": true, "requiredElements": true,
-              "checks": ["contrast.text", "contrast.unmeasured", "text.clipped", "…", "context.requiredMissing", "flow.brokenTarget", "…", "scenario.fails", "…", "states.none", "…"],
+              "checks": ["contrast.text", "contrast.unmeasured", "text.clipped", "…", "context.requiredMissing", "flow.brokenTarget", "…", "scenario.fails", "scenario.blocked", "…", "states.none", "…"],
               "workingDocument": true, "conflictDetection": true, "historyAuthors": true,
               "structuredErrors": true, "engineErrorCodes": true, "appIdentity": true},
  "limits": {"maxLineBytes": 33554432, "maxResponseBytes": 8388608, "maxScreenshotSide": 8192, "historySteps": 20},
@@ -1520,7 +1520,7 @@ Headless (one session, no windows) and in the browser the two commands do nothin
              "save": ["figcraft", "fig"], "export": ["png", "jpg", "svg", "webp", "pdf", "xml", "fig"]}}
 ```
 
-(The numbers are this build's, which has 23 check rules: the design rules, the flow and scenario
+(The numbers are this build's, which has 24 check rules: the design rules, the flow and scenario
 rules and the declared-state rules; `crates/mcp/tests/it/guidance.rs` holds this count to the
 engine's. An app from before the simulator answers `prototypeSimulator: false`.)
 
@@ -1534,7 +1534,7 @@ engine's. An app from before the simulator answers `prototypeSimulator: false`.)
   commands `proto.simulate`, `proto.scenario.run`, `proto.check`, `design.get`, `proto.state.list`
   and `design.required.add` are in the backend's command list,
   `prototypeSnapshot` when `proto.snapshot` is (the picture `simulate_prototype {image: true}`
-  returns), and `checks` are the rule ids `design.check.rules` returns. Attached to an app built before
+  returns), `pointerHitTest` when `proto.hitTest` is, and `checks` are the rule ids `design.check.rules` returns. Attached to an app built before
   revisions, `conflictDetection` and `historyAuthors` are false, and `engineErrorCodes` is false
   when the app sends only the text of an error (its code is then `error`).
 - Call it again after an error with code `transport`: an attached app may have been restarted.
@@ -1834,7 +1834,7 @@ still returned, with `image: {error}`.
   `question`, `compare` (facts, never a ranking), `choose`, `remove`.
 - Required elements of the brief: `design.required.add` / `set` / `remove` / `accept`.
 - The prototype: `proto.check`, `proto.simulate`, `proto.snapshot`, `proto.scenario.add` / `set` /
-  `remove` / `list` / `run`, `proto.endState.set` / `list` / `accept`, `proto.state.set` /
+  `remove` / `list` / `run`, `proto.hitTest`, `proto.endState.set` / `list` / `accept`, `proto.state.set` /
   `remove` / `accept` / `list`.
 
 `proto.snapshot {start?, steps?, scale?, path?}` is the picture on its own: it plays the steps
@@ -1890,8 +1890,9 @@ lists the same in the same words:
   a gesture);
 - drag direction: an on-drag interaction fires whichever way the animation goes;
 - the device frame and responsive resizing (frames keep the size they have in the file);
-- pointer hit-testing (a gesture names its layer; what overlaps it on screen isn't considered): a
-  gesture reaches the first interaction with that trigger on the layer or on a layer around it;
+- pointer hit-testing (a gesture names its layer and runs its interaction, whatever overlaps it on
+  screen; `hitTest: true` asks beside it whether a pointer would reach the layer): a gesture
+  reaches the first interaction with that trigger on the layer or on a layer around it;
 - a gesture step is one trigger: a click step fires On click only, while a real click in the
   player also runs the layer's Mouse down and Mouse up interactions;
 - the player's own keys (R restarts, Z, the arrow keys);
@@ -1920,6 +1921,39 @@ simulator-player tests):
   the hover still showing, the simulator's wait step ends the hover first;
 - restarting: the player's restart forgets which frame each section showed last, which in the
   simulator only a new run does.
+
+<a id="what-a-pointer-reaches"></a>**What a pointer reaches.** A step names its layer, so it passes even when something lies over that
+layer. `hitTest: true` (on `simulate_prototype`, `run_scenarios` and their commands) asks a second
+question of every step made with the pointer, in the state before it: would a pointer over the
+layer reach it? The answer is under the step's `hit`, the counts under `hitTest`, and `passed` is
+never changed by it. `proto.hitTest {target, gesture?, at?, start?, steps?, viewport?, scroll?}`
+asks it of one layer, or of one point (`at: {x, y, from: "layer" | "screen"}`).
+
+- `verdict` is `verified` (the tested point reaches the layer), `contradicted` (it doesn't, and
+  the report says what is in the way), `inconclusive` (what was tried missed and something wasn't
+  tried) or `unsupported` (the layer is hidden, nothing on it reacts, or the gesture is a drag);
+  `reason` is a stable code for why.
+- The rules are the player's own code: `figcraft_engine::proto_view` and `proto_run` lay the
+  screen out and say which layer takes an input, for the player and for the test alike, and the
+  app's tests press real pointer events over whole screens and compare point by point
+  (`crates/ui-egui/src/present/hit_parity_tests.rs`). So only a layer that reacts to the gesture
+  takes it: one that merely paints over a button lets the click through and is listed under
+  `drawnAbove`, never as a blocker.
+- One missed point is not a covered layer. The middle is tested first, then the roomiest free
+  part; `reach.fraction` is the part of what shows of the layer that is reached. Only a layer with
+  no free part is `covered`.
+- Points and boxes (`tested[].screen`, `area`, `reach.free`) are page units from the top-left of
+  the screen that shows the prototype: the page's device, the `viewport` given, or the frame.
+  `tested[].local` is the same point in the layer's own coordinates, to find it in the design.
+- An open dialog is meant to block what is behind it: `underOverlay` says so. If the dialog is
+  right, change the step, not the design.
+- What it leaves out is listed under `limits`: no pointer event is sent, transitions in progress,
+  drags and what hovering sets off on the way aren't looked at, and hotspots are upright boxes, as
+  in the player.
+
+`design.check` and `proto.check` report the same as `scenario.blocked` (major): a layer a stored
+scenario uses with the pointer that a pointer can't reach. A replayable control sheet with one
+button per situation is `examples/build/covered-button.jsonl` ([Examples](examples.md#a-covered-button)).
 
 So `passed: true` means that these state rules produced this state. A picture from
 `simulate_prototype` or `proto.snapshot` is the screen's own box with the open overlays, not what

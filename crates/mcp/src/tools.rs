@@ -86,6 +86,12 @@ fn int(desc: &str) -> Value {
 fn string(desc: &str) -> Value {
     json!({"type": "string", "description": desc})
 }
+
+/// The screen a hit test looks at.
+fn viewport_schema() -> Value {
+    json!({"type": "object", "description": "With hitTest: the size of the screen that shows the prototype, {width, height} in whole page units (default: the page's prototype device, else the frame's own size). A smaller one shows what falls off a small phone", "properties": {"width": {"type": "number"}, "height": {"type": "number"}}, "required": ["width", "height"]})
+}
+
 fn boolean(desc: &str) -> Value {
     json!({"type": "boolean", "description": desc})
 }
@@ -417,7 +423,7 @@ fn tools() -> Vec<Value> {
             "simulate_prototype",
             "Simulate prototype",
             &with_known_differences(
-                "Play steps on the prototype without a window and report the state they lead to (engine `proto.simulate`). It works headless and attached, on a copy: the document never changes. `steps` are what a viewer does, in order: {\"click\": <layer id>} (also hover, press, drag, mouseEnter, mouseLeave, mouseDown, mouseUp), {\"key\": \"Enter\"}, {\"type\": \"wait\"} (the pending after-delay interactions fire), {\"type\": \"clickOutside\"} (outside the top overlay) and {\"type\": \"setVariable\", \"variable\": <name>, \"value\": <value>} (stands in for input a prototype cannot take, such as typing); each may carry `expect` and a `note`. `expect`, on a step or at the top for the end, is {screen?, overlays? [ids, bottom first], variables? {name: value}, variants? [{instance, variant}], visible? [ids], hidden? [ids], text? [{node, equals | contains}], endState?}. Returns {passed, simulated: true, notModelled, knownDifferences, start, state: {screen, screenName, overlays, history, variables, modes, variants, endState}, steps: [{index, action, fired, effects, problem?, failures, state}], failures, failedStep?, stepsTaken, screens (the screens gone through, each once, in order), screenCount}. A step fails when its layer is not on what shows (the top overlay if one is open, else the screen), when a gesture or key sets nothing off, when an action cannot run, or when its `expect` does not hold; the run stops there unless `stopOnFailure` is false. With `image: true` a PNG of the final state follows the JSON as image content (the screen with its open overlays; engine `proto.snapshot`), and the JSON gains `image` {width, height, scale}. What the simulator does not model, as every result lists under `notModelled`: {NOT_MODELLED}. Where the simulator and the app's player still differ, as every result lists under `knownDifferences`: {KNOWN} So `passed` means that these state rules produced this state. It does not mean a person used it, could find the control, or saw it on a device. Keep a walk worth keeping with run_command proto.scenario.add {name, start, steps, expect, purpose}.",
+                "Play steps on the prototype without a window and report the state they lead to (engine `proto.simulate`). It works headless and attached, on a copy: the document never changes. `steps` are what a viewer does, in order: {\"click\": <layer id>} (also hover, press, drag, mouseEnter, mouseLeave, mouseDown, mouseUp), {\"key\": \"Enter\"}, {\"type\": \"wait\"} (the pending after-delay interactions fire), {\"type\": \"clickOutside\"} (outside the top overlay) and {\"type\": \"setVariable\", \"variable\": <name>, \"value\": <value>} (stands in for input a prototype cannot take, such as typing); each may carry `expect` and a `note`. `expect`, on a step or at the top for the end, is {screen?, overlays? [ids, bottom first], variables? {name: value}, variants? [{instance, variant}], visible? [ids], hidden? [ids], text? [{node, equals | contains}], endState?}. Returns {passed, simulated: true, notModelled, knownDifferences, start, state: {screen, screenName, overlays, history, variables, modes, variants, endState}, steps: [{index, action, fired, effects, problem?, failures, state}], failures, failedStep?, stepsTaken, screens (the screens gone through, each once, in order), screenCount}. A step fails when its layer is not on what shows (the top overlay if one is open, else the screen), when a gesture or key sets nothing off, when an action cannot run, or when its `expect` does not hold; the run stops there unless `stopOnFailure` is false. With `image: true` a PNG of the final state follows the JSON as image content (the screen with its open overlays; engine `proto.snapshot`), and the JSON gains `image` {width, height, scale}. What the simulator does not model, as every result lists under `notModelled`: {NOT_MODELLED}. Where the simulator and the app's player still differ, as every result lists under `knownDifferences`: {KNOWN} So `passed` means that these state rules produced this state. It does not mean a person used it, could find the control, or saw it on a device. With `hitTest: true` every step made with the pointer also says, under `hit`, whether a pointer over its layer would reach it in the state before the step, by the player's own rules: verdict (verified | contradicted | inconclusive | unsupported), reason, blockers (what takes the input instead), the point tested, how much of the layer is reached; the counts are under `hitTest`, and `passed` stays about the state rules. A contradicted step is a control a person can't use although the step passes: move or remove what covers it, or, when an open dialog covers it on purpose, change the step. No pointer event is sent. One layer or one point: run_command proto.hitTest {target, at?, start?, steps?, viewport?}. Keep a walk worth keeping with run_command proto.scenario.add {name, start, steps, expect, purpose}.",
             ),
             obj(
                 json!({
@@ -425,6 +431,8 @@ fn tools() -> Vec<Value> {
                     "steps": {"type": "array", "description": "What the viewer does, in order (at most 500 steps); [] reports the start screen as it opens", "items": {"type": "object", "description": "One step: {\"click\": <layer id>} (or hover, press, drag, mouseEnter, mouseLeave, mouseDown, mouseUp), {\"key\": \"Enter\"}, {\"type\": \"wait\"}, {\"type\": \"clickOutside\"} or {\"type\": \"setVariable\", \"variable\": <name>, \"value\": <value>}; optionally with `expect` (what must hold right after it) and `note`"}},
                     "expect": {"type": "object", "description": "What must hold after the last step: {screen?, overlays?, variables?, variants?, visible?, hidden?, text?, endState?}"},
                     "stopOnFailure": boolean("Stop at the first step that fails (default true)"),
+                    "hitTest": boolean("Also say of every step made with the pointer whether a pointer would reach its layer (default false)"),
+                    "viewport": viewport_schema(),
                     "image": boolean("Also return a PNG of the final state as image content (default false)"),
                     "scale": num("Pixels per page unit for the image, 0.1 to 4 (default 1; lowered so that the larger side is at most 4096 pixels)"),
                 }),
@@ -436,9 +444,16 @@ fn tools() -> Vec<Value> {
             "run_scenarios",
             "Run scenarios",
             &with_known_differences(
-                "Run the scenarios stored in the document (engine `proto.scenario.run`): each is a named walk through the prototype with what must hold along the way, played on a copy by the same simulator as simulate_prototype and stopping at its first failing step. `id` runs one (\"S1\"); without it all of them run. Returns {passed, simulated: true, notModelled, knownDifferences, total, failed, results: [{id, name, passed, failedStep?, failures, steps, stepsTaken, screens, screenCount}]}: steps and screens to the goal are facts to report, before and after a change and side by side for alternatives (design.alternative.compare gives them per member), never a grade. Report a failed scenario as failed, and when `total` is 0 say that nothing was run: an empty run is not a pass. Never rewrite a scenario so that it passes; fix the prototype, or leave it failing. Scenarios are stored with run_command proto.scenario.add {name, start, steps, expect, purpose}, changed with proto.scenario.set and listed with proto.scenario.list (or design_context); an agent changes and removes only the scenarios it wrote. The simulator's limits apply, and every result lists them (`notModelled`): no animation or timing, no scroll position, no drag direction, no device frame or responsive resizing, no pointer hit-testing, one trigger per gesture step, none of the player's own keys, no widgets. Where it and the app's player still differ (`knownDifferences`): {KNOWN}",
+                "Run the scenarios stored in the document (engine `proto.scenario.run`): each is a named walk through the prototype with what must hold along the way, played on a copy by the same simulator as simulate_prototype and stopping at its first failing step. `id` runs one (\"S1\"); without it all of them run. Returns {passed, simulated: true, notModelled, knownDifferences, total, failed, results: [{id, name, passed, failedStep?, failures, steps, stepsTaken, screens, screenCount}]}: steps and screens to the goal are facts to report, before and after a change and side by side for alternatives (design.alternative.compare gives them per member), never a grade. Report a failed scenario as failed, and when `total` is 0 say that nothing was run: an empty run is not a pass. Never rewrite a scenario so that it passes; fix the prototype, or leave it failing. Scenarios are stored with run_command proto.scenario.add {name, start, steps, expect, purpose}, changed with proto.scenario.set and listed with proto.scenario.list (or design_context); an agent changes and removes only the scenarios it wrote. A step names its layer, so it passes even when something covers that layer: with `hitTest: true` every pointer step also says under `hit` whether a pointer would reach it, with the counts under `hitTest` (as simulate_prototype); a contradicted step is reported beside the passes, never hidden by them. The simulator's limits apply, and every result lists them (`notModelled`): no animation or timing, no scroll position, no drag direction, no device frame or responsive resizing, no pointer hit-testing, one trigger per gesture step, none of the player's own keys, no widgets. Where it and the app's player still differ (`knownDifferences`): {KNOWN}",
             ),
-            obj(json!({"id": string("One scenario's id, e.g. \"S1\" (default: every stored scenario)")}), &[]),
+            obj(
+                json!({
+                    "id": string("One scenario's id, e.g. \"S1\" (default: every stored scenario)"),
+                    "hitTest": boolean("Also say of every step made with the pointer whether a pointer would reach its layer (default false)"),
+                    "viewport": viewport_schema(),
+                }),
+                &[],
+            ),
             true,
         ),
         tool(
@@ -995,7 +1010,7 @@ fn run_tool(b: &mut dyn Backend, name: &str, a: &Map<String, Value>, ctx: &mut C
         "check_design" => check_design(b, a, ctx),
         "check_prototype" => Ok(exec(b, "proto.check", passed(a, &["page"])).map(|v| ToolResult::json(&v))?),
         "simulate_prototype" => simulate_prototype(b, a),
-        "run_scenarios" => Ok(exec(b, "proto.scenario.run", passed(a, &["id"])).map(|v| ToolResult::json(&v))?),
+        "run_scenarios" => Ok(exec(b, "proto.scenario.run", passed(a, &["id", "hitTest", "viewport"])).map(|v| ToolResult::json(&v))?),
         "open_file" => open_file(b, a, ctx),
         "save_file" => save_file(b, a, ctx),
         "undo" => travel(b, a, "edit.undo", ctx),
@@ -1234,6 +1249,7 @@ fn get_capabilities(state: &mut ToolState, b: &mut dyn Backend) -> Outcome {
         "features": {
             "prototypeSimulator": has("proto.simulate"),
             "prototypeSnapshot": has("proto.snapshot"),
+            "pointerHitTest": has("proto.hitTest"),
             "scenarios": has("proto.scenario.run"),
             "flowCheck": has("proto.check"),
             "designContext": has("design.get"),
@@ -1950,7 +1966,7 @@ fn simulate_prototype(b: &mut dyn Backend, a: &Map<String, Value>) -> Outcome {
     if scale.is_some_and(|s| s <= 0.0) {
         return Err(Failure::param("scale", "`scale` must be above 0"));
     }
-    let mut run = exec(b, "proto.simulate", passed(a, &["start", "steps", "expect", "stopOnFailure"]))?;
+    let mut run = exec(b, "proto.simulate", passed(a, &["start", "steps", "expect", "stopOnFailure", "hitTest", "viewport"]))?;
     if !image {
         return Ok(ToolResult::json(&run));
     }

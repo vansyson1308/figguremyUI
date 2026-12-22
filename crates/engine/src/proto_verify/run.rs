@@ -5,6 +5,7 @@ use figcraft_doc::design::{Expect, Step, StepAction};
 use figcraft_doc::{Document, NodeId};
 use serde_json::{Value, json};
 
+use crate::proto_hit::{self, Detail, Look, Report};
 use crate::proto_sim::{OverlayInfo, Sim, State, StepOutcome};
 
 /// What shows: the screen and the open overlays, bottom first.
@@ -32,6 +33,9 @@ pub(super) struct StepReport {
     pub failures: Vec<String>,
     /// What showed after the step.
     pub state: Showing,
+    /// Whether a pointer reaches what the step names, in the state before it: only when the run
+    /// was asked to look ([`Play::look`]), and never part of whether the step passed.
+    pub hit: Option<Report>,
 }
 
 impl StepReport {
@@ -95,34 +99,53 @@ fn failed(action: &StepAction, report: &StepReport) -> bool {
     report.outcome.problem.is_some() || inert || !report.failures.is_empty()
 }
 
-/// Play `steps` from `start` on a copy of `doc`, then check `expect`. With `stop_on_failure` the
-/// run ends at the first failing step and the final expectation isn't checked (the prototype
-/// isn't where the steps meant it to be).
-pub(super) fn run(doc: &Document, start: NodeId, steps: &[Step], expect: &Expect, stop_on_failure: bool) -> Run {
-    run_watched(doc, start, steps, expect, stop_on_failure, &mut |_| {})
+/// How a run is made.
+#[derive(Clone, Copy)]
+pub(super) struct Play<'a> {
+    /// End at the first failing step, without checking the final expectation (the prototype isn't
+    /// where the steps meant it to be).
+    pub stop_on_failure: bool,
+    /// Also ask of every step made with the pointer whether it reaches its layer, looked at so.
+    pub look: Option<(&'a Look, Detail)>,
+}
+
+impl Play<'_> {
+    /// To the first failure, each step on its layer.
+    pub const PLAIN: Play<'static> = Play { stop_on_failure: true, look: None };
+}
+
+/// Take one step and check what it expects.
+pub(super) fn take(sim: &mut Sim, step: &Step) -> StepReport {
+    let outcome = sim.step(&step.action);
+    StepReport { outcome, failures: sim.check(&step.expect), state: Showing::of(sim), hit: None }
+}
+
+/// Play `steps` from `start` on a copy of `doc`, then check `expect`.
+pub(super) fn run(doc: &Document, start: NodeId, steps: &[Step], expect: &Expect, how: Play<'_>) -> Run {
+    run_watched(doc, start, steps, expect, how, &mut |_| {})
 }
 
 /// [`run`], showing `watch` the simulator at the start and after each step that passes: what a
 /// scenario shows on its way, as it meant to go (a step that fails isn't where it meant to be).
-pub(super) fn run_watched(doc: &Document, start: NodeId, steps: &[Step], expect: &Expect, stop_on_failure: bool, watch: &mut dyn FnMut(&Sim)) -> Run {
+pub(super) fn run_watched(doc: &Document, start: NodeId, steps: &[Step], expect: &Expect, how: Play<'_>, watch: &mut dyn FnMut(&Sim)) -> Run {
     match Sim::new(doc, start) {
-        Ok(sim) => play_watched(sim, steps, expect, stop_on_failure, watch),
+        Ok(sim) => play_watched(sim, steps, expect, how, watch),
         Err(why) => Run { passed: false, steps: Vec::new(), failed_step: None, failures: vec![format!("can't start: {why}")], state: None },
     }
 }
 
 /// [`run`] on a simulator that has started.
-pub(super) fn play(sim: Sim, steps: &[Step], expect: &Expect, stop_on_failure: bool) -> Run {
-    play_watched(sim, steps, expect, stop_on_failure, &mut |_| {})
+pub(super) fn play(sim: Sim, steps: &[Step], expect: &Expect, how: Play<'_>) -> Run {
+    play_watched(sim, steps, expect, how, &mut |_| {})
 }
 
-fn play_watched(mut sim: Sim, steps: &[Step], expect: &Expect, stop_on_failure: bool, watch: &mut dyn FnMut(&Sim)) -> Run {
+fn play_watched(mut sim: Sim, steps: &[Step], expect: &Expect, how: Play<'_>, watch: &mut dyn FnMut(&Sim)) -> Run {
     let mut reports = Vec::new();
     let mut failed_step = None;
     watch(&sim);
     for (i, step) in steps.iter().enumerate() {
-        let outcome = sim.step(&step.action);
-        let report = StepReport { outcome, failures: sim.check(&step.expect), state: Showing::of(&sim) };
+        let hit = how.look.and_then(|(look, detail)| proto_hit::probe_step(&sim, &step.action, look, detail));
+        let report = StepReport { hit, ..take(&mut sim, step) };
         let stop = failed(&step.action, &report);
         // Past the first failure the walk isn't the one the scenario meant: it shows nothing more.
         if !stop && failed_step.is_none() {
@@ -131,12 +154,12 @@ fn play_watched(mut sim: Sim, steps: &[Step], expect: &Expect, stop_on_failure: 
         reports.push(report);
         if stop {
             failed_step = failed_step.or(Some(i));
-            if stop_on_failure {
+            if how.stop_on_failure {
                 break;
             }
         }
     }
-    let stopped = stop_on_failure && failed_step.is_some();
+    let stopped = how.stop_on_failure && failed_step.is_some();
     let failures = if stopped { Vec::new() } else { sim.check(expect) };
     Run { passed: failed_step.is_none() && failures.is_empty(), steps: reports, failed_step, failures, state: Some(sim.state()) }
 }
@@ -148,7 +171,7 @@ pub const NOT_MODELLED: [&str; 8] = [
     "scroll position (scroll-to changes nothing; a layer scrolled or clipped out of view still takes a gesture)",
     "drag direction",
     "the device frame and responsive resizing (frames keep the size they have in the file)",
-    "pointer hit-testing (a gesture names its layer; what overlaps it on screen isn't considered)",
+    "pointer hit-testing (a gesture names its layer and runs its interaction, whatever overlaps it on screen; hitTest: true asks beside it whether a pointer would reach the layer)",
     "a gesture step is one trigger: a click step fires On click only, while a real click in the player also runs the layer's Mouse down and Mouse up interactions",
     "the player's own keys (R restarts, Z, the arrow keys)",
     "widgets (a widget's own behaviour, which its plugin runs in the app)",
@@ -206,6 +229,9 @@ pub(super) fn steps_json(steps: &[Step], run: &Run) -> Vec<Value> {
             }
             if let (Some(o), false) = (v.as_object_mut(), step.note.is_empty()) {
                 o.insert("note".into(), json!(step.note));
+            }
+            if let (Some(o), Some(hit)) = (v.as_object_mut(), &r.hit) {
+                o.insert("hit".into(), json!(hit));
             }
             v
         })

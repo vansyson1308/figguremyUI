@@ -79,15 +79,16 @@
 //! show) get their ids when the simulator's copy is changed, so a stored scenario can't name
 //! them: name the instance, and say what it must show with `expect.variants`.
 //!
-//! `raise_fixed`, `relayout` and `settle` repeat what the player does to its own copy (`ui-egui`'s
-//! `present`); the two are kept in step by hand until the player calls one shared implementation.
+//! How the copy is laid out, how far it scrolls, where an overlay sits and which layer under the
+//! pointer takes an input are [`crate::proto_view`]'s, for the player and the simulator alike.
+//! `settle` repeats what the player does to its own copy (`ui-egui`'s `present`).
 
 use std::collections::{HashMap, HashSet};
 
 use figcraft_color::Color;
 use figcraft_doc::design::{Expect, Gesture, StepAction};
-use figcraft_doc::proto::{OverlayAnchor, OverlayPosition, ScrollPosition};
-use figcraft_doc::{Document, NodeId, NodeKind};
+use figcraft_doc::proto::{OverlayAnchor, OverlayPosition};
+use figcraft_doc::{Document, NodeId};
 use figcraft_geom::Rect;
 use serde::Serialize;
 
@@ -104,7 +105,7 @@ pub(crate) mod tests;
 pub(crate) use expect::names_variant;
 pub use render::{render, render_png};
 pub use state::{OverlayInfo, State, VariantInfo};
-pub(crate) use steps::gesture_name;
+pub(crate) use steps::{gesture_name, reacting, shows_in, trigger_of};
 pub use vars::find_variable;
 
 /// The most "after delay" interactions one [`StepAction::Wait`] follows before it reports a loop.
@@ -161,6 +162,7 @@ struct Temp {
 }
 
 /// A prototype being played headless.
+#[derive(Clone)]
 pub struct Sim {
     /// The file as it was given, to tell what the prototype changed.
     original: Document,
@@ -209,6 +211,23 @@ impl Sim {
         &self.shown
     }
 
+    /// The document as designed, with what the prototype changed (before instances play their
+    /// variants' interactions).
+    pub(crate) fn design(&self) -> &Document {
+        &self.design
+    }
+
+    /// The prototype as it is when the viewer begins `action`, when that differs from now: a
+    /// hover or press left by the step before has ended ([`step`](Self::step) reverts it first).
+    pub(crate) fn before(&self, action: &StepAction) -> Option<Sim> {
+        if self.temp.is_none() || self.hover_stays_for(action) {
+            return None;
+        }
+        let mut s = self.clone();
+        s.revert();
+        Some(s)
+    }
+
     /// The screen showing.
     pub fn screen(&self) -> NodeId {
         self.screen
@@ -247,10 +266,7 @@ impl Sim {
     /// `design` as it plays: instances play their variants' interactions and fixed layers sit on
     /// top (the player's `relayout`, without the resizing a device or responsive prototype does).
     fn relayout(&mut self) {
-        let mut d = self.design.clone();
-        crate::proto_run::play_interactions(&mut d);
-        raise_fixed(&mut d);
-        self.shown = d;
+        self.shown = crate::proto_view::lay_out(&self.design, self.screen, None);
     }
 
     /// After an action changed `design` (since `before`): text resizes, instances follow and auto
@@ -314,27 +330,5 @@ pub(crate) fn label(doc: &Document, id: NodeId) -> String {
     match doc.node(id) {
         Some(n) => format!("`{}` ({id})", crate::error::prose(&n.name)),
         None => format!("layer {id}"),
-    }
-}
-
-/// Fixed layers take clicks (and draw) above the content that scrolls under them: each frame's
-/// fixed children move to the top of its children, keeping their order. The player does the same
-/// to its copy (`ui-egui`'s `present::raise_fixed`); the order decides which layer a key or a
-/// timer finds first.
-fn raise_fixed(doc: &mut Document) {
-    let fixed = |c: &NodeId| doc.node(*c).is_some_and(|c| c.scroll_position == ScrollPosition::Fixed);
-    let moves: Vec<(NodeId, Vec<NodeId>)> = doc
-        .nodes()
-        .filter(|n| !matches!(n.kind, NodeKind::Page { .. }) && n.children.iter().any(fixed))
-        .filter_map(|n| {
-            let (top, mut order): (Vec<NodeId>, Vec<NodeId>) = n.children.iter().partition(|c| fixed(c));
-            order.extend(top);
-            (order != n.children).then_some((n.id, order))
-        })
-        .collect();
-    for (id, order) in moves {
-        if let Some(n) = doc.node_mut(id) {
-            n.children = order;
-        }
     }
 }

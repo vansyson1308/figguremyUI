@@ -490,6 +490,7 @@ fn capabilities_say_what_this_build_really_has() {
     for (feature, command) in [
         ("prototypeSimulator", "proto.simulate"),
         ("prototypeSnapshot", "proto.snapshot"),
+        ("pointerHitTest", "proto.hitTest"),
         ("scenarios", "proto.scenario.run"),
         ("flowCheck", "proto.check"),
         ("designContext", "design.get"),
@@ -514,6 +515,7 @@ fn capabilities_say_what_this_build_really_has() {
         "flow.unreachable",
         "flow.noStart",
         "scenario.fails",
+        "scenario.blocked",
         "scenario.none",
         "scenario.unvisited",
     ] {
@@ -583,6 +585,7 @@ fn capabilities_of_an_older_app_are_not_claimed() {
     for off in [
         "prototypeSimulator",
         "prototypeSnapshot",
+        "pointerHitTest",
         "scenarios",
         "flowCheck",
         "designContext",

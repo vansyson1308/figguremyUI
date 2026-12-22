@@ -28,6 +28,7 @@ mod alternatives;
 mod brief;
 mod findings;
 mod flow;
+pub(crate) mod reach;
 mod records;
 mod states;
 
@@ -240,6 +241,8 @@ pub struct ContextUi {
     parked: BTreeMap<u64, Parked>,
     /// Scenarios whose steps are unfolded.
     pub(crate) unfolded: BTreeSet<String>,
+    /// What the canvas points out: a layer a pointer can't reach.
+    pub(crate) pointed: Option<reach::Pointed>,
     /// The entry to point out (a link to it was followed), and whether to scroll to it still.
     pub(crate) highlight: Option<String>,
     pub(crate) scroll_to: bool,
@@ -907,7 +910,7 @@ pub fn inspect(app: &FigApp) -> Value {
             .as_array()
             .into_iter()
             .flatten()
-            .map(|r| json!({"id": r["id"], "passed": r["passed"], "failedStep": r["failedStep"], "failures": r["failures"]}))
+            .map(|r| json!({"id": r["id"], "passed": r["passed"], "failedStep": r["failedStep"], "failures": r["failures"], "outOfReach": reach::out_of_reach(r)}))
             .collect();
         json!({"passed": ran.result["passed"], "total": ran.result["total"], "failed": ran.result["failed"], "results": results, "simulated": ran.result["simulated"], "notModelled": ran.result["notModelled"], "stale": stale(ran)})
     });
@@ -947,6 +950,7 @@ pub fn inspect(app: &FigApp) -> Value {
         "focusEntry": ui.focus_entry,
         "selected": ui.for_node.as_ref().map(|(node, ran)| json!({"node": node, "refs": ran.result})),
         "scenarioRun": scenario_run,
+        "pointed": reach::pointed(app).map(|p| json!({"layer": p.target, "cover": p.cover, "point": p.point})),
         "flowCheck": flow,
         "checks": checks,
         "recorded": shown.and_then(|r| r.recorded.as_ref()).map(|ran| &ran.result),

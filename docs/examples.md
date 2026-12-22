@@ -41,8 +41,10 @@ or without a client, as the user, with a script for `figguremyui-cli run`:
 ```
 
 The scenarios run on the simulator (`proto.simulate`): it follows the player's rules for which
-state comes next, not timing, scrolling, devices or hit-testing (each result lists what it leaves
-out in `notModelled`). A pass says the prototype reaches that state, not that a person used it.
+state comes next, not timing, scrolling or devices (each result lists what it leaves out in
+`notModelled`), and sends each step to its layer whatever covers it: `hitTest: true` asks whether a
+pointer would reach it too, and in the three examples it would at every step. A pass says the
+prototype reaches that state, not that a person used it.
 
 ## What is simulated
 
@@ -122,6 +124,35 @@ declared: nothing in this flow can have nothing to show, so at stage `ready` `st
 would ask that question of Confirm, on purpose, for a person to answer. Required element R1: the
 estimated price on the summary before booking, linked to the Value text of the
 estimated-price row on Confirm.
+
+## A covered button
+
+`examples/build/covered-button.jsonl` is a small control sheet, not a design: a phone screen where
+each button is one situation, with one scenario each. The first six scenarios pass, because a step
+is sent to its layer by name, and only the hit test tells them apart
+([What a pointer reaches](mcp.md#what-a-pointer-reaches)).
+
+```sh
+figguremyui-cli run examples/build/covered-button.jsonl --out covered-button.figcraft
+#   run_scenarios {"hitTest": true}
+```
+
+![The same tap, ringed, in the app's player: under the notice nothing happens; with the notice moved up the button shows and the tap goes on to the next screen](images/m12-covered-button-player.png)
+
+The Design context panel says it beside "Passed", and "Show it on the canvas" hatches the button
+that can't be reached, rings the point that was tried and selects what covers it:
+
+![The Design context panel in Vietnamese beside the canvas, with the covered button hatched](images/m12-covered-button-panel.png)
+
+| Scenario | Situation | `verdict`, `reason` |
+|---|---|---|
+| Tiếp tục | A notice that reacts to clicks lies over the whole button | contradicted, `covered` |
+| Không bị che | Nothing over it | verified, `reached` |
+| Che một phần | A badge that reacts covers the middle; both sides are free | verified, `partlyCovered` |
+| Lớp trang trí | A tint is painted over it and reacts to nothing | verified, `reached` |
+| Bị cắt | Below what a clipping frame inside a clipping frame shows | contradicted, `offScreen` |
+| Phải cuộn | Below the first 844 units of the screen | verified, `afterScroll` |
+| Sau hộp thoại | Behind an open dialog that is meant to block it; the scenario fails by name too, and the scenario is what needs changing (answer the dialog first), not the design | contradicted, `underOverlay` |
 
 ## Rebuilding them
 

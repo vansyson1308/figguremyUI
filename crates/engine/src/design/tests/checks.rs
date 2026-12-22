@@ -15,7 +15,7 @@ const TARGET: &str = "target.small";
 
 /// Every rule `design.check` knows, in the order it lists them: the design rules, then the
 /// prototype flow and scenario rules.
-const ALL_RULES: [&str; 23] = [
+const ALL_RULES: [&str; 24] = [
     CONTRAST,
     UNMEASURED,
     TEXT_CLIPPED,
@@ -33,6 +33,7 @@ const ALL_RULES: [&str; 23] = [
     "flow.unreachable",
     "flow.noStart",
     "scenario.fails",
+    "scenario.blocked",
     "scenario.none",
     "scenario.unvisited",
     "states.none",
@@ -418,6 +419,7 @@ fn the_stage_decides_which_rules_run_and_the_rest_are_listed_as_skipped() {
             "flow.unreachable",
             "flow.noStart",
             "scenario.fails",
+            "scenario.blocked",
             "scenario.none",
             "scenario.unvisited",
             "states.none",
@@ -461,6 +463,7 @@ fn the_stage_decides_which_rules_run_and_the_rest_are_listed_as_skipped() {
             "flow.unreachable",
             "flow.noStart",
             "scenario.fails",
+            "scenario.blocked",
             "states.notDesigned",
         ]
     );
@@ -559,7 +562,8 @@ fn the_rule_list_says_what_each_measures_and_from_which_stage() {
             "converging",
             "converging",
             "converging",
-            // scenario.fails, .none, .unvisited
+            // scenario.fails, .blocked, .none, .unvisited
+            "converging",
             "converging",
             "ready",
             "ready",

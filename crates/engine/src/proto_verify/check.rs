@@ -247,6 +247,12 @@ pub(super) fn rules() -> Vec<Rule> {
             unsettled: None,
         },
         Rule {
+            id: scenario::BLOCKED,
+            about: "Major: a layer a stored scenario uses with the pointer that a pointer can't reach in the state the scenario is in, although the step works when it is sent to the layer: another layer that reacts to the same gesture lies over all of it, or it lies outside the screen (the page's prototype device, else the frame) or a clipping frame and nothing scrolls it in. Worked out from the layout by the player's hit-testing rules (proto.hitTest), at every part of the layer and after scrolling to it. A layer that only paints over it lets the pointer through and isn't reported, nor is one partly covered, one covered by something that does the same, or one whose cover doesn't scroll with it. One finding per layer and what is in the way.",
+            run: |f, scope| scoped(f, scope, scenario::BLOCKED, Kind::Scenario),
+            unsettled: None,
+        },
+        Rule {
             id: scenario::NONE,
             about: "Note: the page has at least 1 flow starting point and 0 stored scenarios starting on it.",
             run: |f, scope| scoped(f, scope, scenario::NONE, Kind::Scenario),

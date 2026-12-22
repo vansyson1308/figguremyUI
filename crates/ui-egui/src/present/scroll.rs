@@ -1,8 +1,8 @@
 use super::layout::Place;
-use super::{
-    Affine, Document, HConstraint, HashMap, NodeId, NodeKind, Overflow, Pos2, Presenter, PrototypeSettings, ScrollMove, ScrollPosition, Scroller,
-    VConstraint,
-};
+use super::{Document, NodeId, Overflow, Pos2, Presenter, ScrollMove, Scroller};
+
+pub(super) use figcraft_engine::proto_view::clamp_scroll;
+pub use figcraft_engine::proto_view::{apply_scroll, fit_viewport, page_settings, raise_fixed, scroll_range, scroll_range_in, viewport};
 
 /// How quickly a fling slows down after a drag (1/s; it travels its speed / decay).
 pub(super) const DECAY_DRAG: f64 = 2.5;
@@ -76,8 +76,7 @@ impl Presenter {
     /// How far `frame` scrolls (in `doc`, without scroll offsets): the presented frame within the
     /// device's screen, other frames within themselves.
     pub(super) fn range(&self, doc: &Document, frame: NodeId) -> (f64, f64) {
-        let vp = if frame == self.current { viewport(doc, frame) } else { None };
-        scroll_range_in(doc, frame, vp)
+        figcraft_engine::proto_view::range(doc, self.current, frame)
     }
 
     /// What "Scroll to" `dest` moves: every scrolling frame around it, innermost first, brings the
@@ -117,61 +116,6 @@ impl Presenter {
         self.stop_scrolling();
         self.rev += 1;
     }
-}
-
-/// How far `frame`'s content can scroll `(x, y)` (0 when it doesn't overflow or doesn't scroll).
-pub fn scroll_range(doc: &Document, frame: NodeId) -> (f64, f64) {
-    scroll_range_in(doc, frame, None)
-}
-
-/// How far `frame`'s content can scroll when `viewport` (page units, from its top-left) of it
-/// shows, as a device's screen shows a top-level frame: the frame itself is content then, so a
-/// frame bigger than the screen scrolls through its whole size whatever its overflow (as in
-/// Figma, a top-level frame needs no overflow setting for that). Without a viewport the frame
-/// shows at its own size and what overflows it scrolls. Content past the frame's own edges
-/// scrolls only on the axes its overflow allows.
-pub fn scroll_range_in(doc: &Document, frame: NodeId, viewport: Option<(f64, f64)>) -> (f64, f64) {
-    let Some(n) = doc.node(frame) else { return (0.0, 0.0) };
-    if n.overflow == Overflow::None && viewport.is_none() {
-        return (0.0, 0.0);
-    }
-    let (mut x1, mut y1) = (0.0f64, 0.0f64);
-    for c in &n.children {
-        let Some(cn) = doc.node(*c) else { continue };
-        if !cn.visible || cn.scroll_position == ScrollPosition::Fixed {
-            continue;
-        }
-        let b = figcraft_geom::transform_rect_bbox(cn.transform, cn.local_rect());
-        x1 = x1.max(b.x1);
-        y1 = y1.max(b.y1);
-    }
-    if let Some(l) = &n.layout {
-        x1 += l.padding[1];
-        y1 += l.padding[2];
-    }
-    // Axes the overflow doesn't scroll clip what lies past the frame's edges.
-    if !matches!(n.overflow, Overflow::Horizontal | Overflow::Both) {
-        x1 = 0.0;
-    }
-    if !matches!(n.overflow, Overflow::Vertical | Overflow::Both) {
-        y1 = 0.0;
-    }
-    let (vw, vh) = match viewport {
-        Some(v) => {
-            x1 = x1.max(n.width);
-            y1 = y1.max(n.height);
-            v
-        }
-        None => (n.width, n.height),
-    };
-    let (rx, ry) = ((x1 - vw).max(0.0), (y1 - vh).max(0.0));
-    (if rx.is_finite() { rx } else { 0.0 }, if ry.is_finite() { ry } else { 0.0 })
-}
-
-/// `(x, y)` kept within `0..=range` on each axis (0 for non-finite values).
-pub(super) fn clamp_scroll((x, y): (f64, f64), (rx, ry): (f64, f64)) -> (f64, f64) {
-    let c = |v: f64, r: f64| if v.is_finite() && r.is_finite() { v.clamp(0.0, r.max(0.0)) } else { 0.0 };
-    (c(x, rx), c(y, ry))
 }
 
 /// One axis of a fling after `dt` seconds: from offset `x` moving at `v` (units/s) in a range
@@ -231,106 +175,6 @@ pub fn rubber_band(x: f64, r: f64, limit: f64) -> f64 {
         r + band(x - r)
     } else {
         x
-    }
-}
-
-/// The prototype settings of the page holding `id` (defaults when there's none).
-pub fn page_settings(doc: &Document, id: NodeId) -> PrototypeSettings {
-    doc.page_of(id)
-        .and_then(|pg| doc.node(pg))
-        .and_then(|n| match &n.kind {
-            NodeKind::Page { prototype, .. } => Some(prototype.clone()),
-            _ => None,
-        })
-        .unwrap_or_default()
-}
-
-/// The part of top-level `frame` its page's device shows (page units): the frame clipped to the
-/// device's screen. None without a device: the frame then shows whole.
-pub fn viewport(doc: &Document, frame: NodeId) -> Option<(f64, f64)> {
-    let d = page_settings(doc, frame).device()?;
-    let n = doc.node(frame)?;
-    Some((n.width.min(d.width), n.height.min(d.height)))
-}
-
-/// Size `frame` to the `(w, h)` of it a screen shows. The content keeps its place (what doesn't
-/// fit is clipped or scrolls); fixed layers follow their constraints to the screen's edges, so a
-/// tab bar pinned to the frame's bottom sits at the bottom of the screen (stretching constraints
-/// keep the layer's size).
-pub fn fit_viewport(doc: &mut Document, frame: NodeId, (w, h): (f64, f64)) {
-    let Some(n) = doc.node(frame) else { return };
-    let (dw, dh) = (w - n.width, h - n.height);
-    if !dw.is_finite() || !dh.is_finite() || (dw == 0.0 && dh == 0.0) {
-        return;
-    }
-    let fixed: Vec<NodeId> =
-        n.children.iter().copied().filter(|c| doc.node(*c).is_some_and(|c| c.scroll_position == ScrollPosition::Fixed)).collect();
-    for c in fixed {
-        if let Some(m) = doc.node_mut(c) {
-            let dx = match m.constraints.horizontal {
-                HConstraint::Right => dw,
-                HConstraint::Center => dw / 2.0,
-                _ => 0.0,
-            };
-            let dy = match m.constraints.vertical {
-                VConstraint::Bottom => dh,
-                VConstraint::Center => dh / 2.0,
-                _ => 0.0,
-            };
-            m.transform = Affine::translate((dx, dy)) * m.transform;
-        }
-    }
-    if let Some(m) = doc.node_mut(frame) {
-        m.width = w;
-        m.height = h;
-    }
-}
-
-/// Shift scrolling frames' children by their scroll offsets. Fixed children stay put; sticky
-/// children scroll until they reach the frame's top/left edge, then stay there.
-pub fn apply_scroll(doc: &Document, scroll: &HashMap<NodeId, (f64, f64)>) -> Document {
-    let mut out = doc.clone();
-    let sticky = |pos: f64, s: f64| if pos >= 0.0 && pos - s < 0.0 { -pos } else { -s };
-    for (&frame, &(sx, sy)) in scroll {
-        if !sx.is_finite() || !sy.is_finite() || (sx == 0.0 && sy == 0.0) {
-            continue;
-        }
-        let Some(n) = doc.node(frame) else { continue };
-        for &c in &n.children {
-            let Some(cn) = doc.node(c) else { continue };
-            let (dx, dy) = match cn.scroll_position {
-                ScrollPosition::Fixed => continue,
-                ScrollPosition::Scrolls => (-sx, -sy),
-                ScrollPosition::Sticky => {
-                    let b = figcraft_geom::transform_rect_bbox(cn.transform, cn.local_rect());
-                    (sticky(b.x0, sx), sticky(b.y0, sy))
-                }
-            };
-            if let Some(m) = out.node_mut(c) {
-                m.transform = Affine::translate((dx, dy)) * m.transform;
-            }
-        }
-    }
-    out
-}
-
-/// Fixed layers draw (and take clicks) above the content that scrolls under them: each frame's
-/// fixed children move to the top of its children, keeping their order (for the player's copy).
-pub fn raise_fixed(doc: &mut Document) {
-    let fixed = |c: &NodeId| doc.node(*c).is_some_and(|c| c.scroll_position == ScrollPosition::Fixed);
-    let moves: Vec<(NodeId, Vec<NodeId>)> = doc
-        .nodes()
-        .filter(|n| !matches!(n.kind, NodeKind::Page { .. }) && n.children.iter().any(fixed))
-        .filter_map(|n| {
-            let (top, mut order): (Vec<NodeId>, Vec<NodeId>) = n.children.iter().partition(|c| fixed(c));
-            order.extend(top);
-            (order != n.children).then_some((n.id, order))
-        })
-        .collect();
-    for (id, order) in moves {
-        if let Some(n) = doc.node_mut(id) {
-            n.children = order;
-        }
     }
 }
 

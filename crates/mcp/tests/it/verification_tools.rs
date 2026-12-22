@@ -385,7 +385,7 @@ fn the_descriptions_say_what_each_tool_does_not_establish() {
         "scroll position (scroll-to changes nothing; a layer scrolled or clipped out of view still takes a gesture)",
         "drag direction",
         "the device frame and responsive resizing (frames keep the size they have in the file)",
-        "pointer hit-testing (a gesture names its layer; what overlaps it on screen isn't considered)",
+        "pointer hit-testing (a gesture names its layer and runs its interaction, whatever overlaps it on screen; hitTest: true asks beside it whether a pointer would reach the layer)",
         "`notModelled`",
         "does not mean a person used it",
     ] {

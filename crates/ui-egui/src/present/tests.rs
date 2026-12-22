@@ -1,5 +1,6 @@
 use super::*;
-use figcraft_doc::NodeKind;
+use figcraft_doc::proto::ScrollPosition;
+use figcraft_doc::{NodeKind, VConstraint};
 
 use crate::present_tests::{Ui, id};
 

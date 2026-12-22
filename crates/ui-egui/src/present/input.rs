@@ -4,6 +4,8 @@ use super::layout::{Layout, Place, hotspots};
 use super::navigate::next_delay;
 use super::scroll::{COAST_MIN, DECAY_DRAG, DECAY_WHEEL, RUBBER_PTS, clamp_scroll, page_settings, rubber_band, scrollers_at, units_per_point};
 use super::transition::{direction_vec, lerp};
+use figcraft_engine::proto_view::{hits, receiver};
+
 use super::{Document, Easing, FLASH_SECS, Fling, KeyMods, NodeId, Pos2, Presenter, Rect, Scroller, Transition, Trigger, Vec2, vec2};
 
 /// Keep a key the prototype used from reaching the editor's shortcuts.
@@ -175,7 +177,7 @@ fn end_press(p: &mut Presenter) -> bool {
 fn release(p: &mut Presenter, hits: &[(NodeId, Rect)], dragged: bool, now: f64, root: NodeId) -> bool {
     let pick = |p: &Presenter, want: Trigger| -> Option<(NodeId, usize, Rect)> {
         let doc = p.doc.as_ref()?;
-        hits.iter().find_map(|(id, r)| find_trigger(doc, *id, |t| *t == want).map(|k| (*id, k, *r)))
+        receiver(doc, hits, |t| *t == want)
     };
     let mut did = false;
     if let Some((id, k, r)) = pick(p, Trigger::MouseUp) {
@@ -268,14 +270,12 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
     {
         p.fling = Some(Fling { target: t, vel: v, decay: DECAY_WHEEL, bounce: false, at: now });
     }
-    let hits: Vec<(NodeId, Rect)> = hot.iter().rev().filter(|(_, r)| pos.is_some_and(|q| r.contains(q))).copied().collect();
+    let hits: Vec<(NodeId, Rect)> = hits(&hot, |r| pos.is_some_and(|q| r.contains(q)));
     if !hits.is_empty() {
         ctx.set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     // First (top-most) hit that has a matching trigger.
-    let pick = |want: &dyn Fn(&Trigger) -> bool| -> Option<(NodeId, usize, Rect)> {
-        hits.iter().find_map(|(id, r)| find_trigger(doc, *id, want).map(|k| (*id, k, *r)))
-    };
+    let pick = |want: &dyn Fn(&Trigger) -> bool| -> Option<(NodeId, usize, Rect)> { receiver(doc, &hits, want) };
     // Enter / leave.
     let ids: Vec<NodeId> = hits.iter().map(|h| h.0).collect();
     let entered: Vec<(NodeId, Rect)> = hits.iter().filter(|(id, _)| !p.hovered.contains(id)).copied().collect();
@@ -339,7 +339,7 @@ pub(super) fn input(p: &mut Presenter, ctx: &egui::Context, l: &Layout, mode: In
         && start.distance(q) > 6.0
     {
         p.dragged = true;
-        let at_start: Vec<(NodeId, Rect)> = hot.iter().rev().filter(|(_, r)| r.contains(start)).copied().collect();
+        let at_start: Vec<(NodeId, Rect)> = figcraft_engine::proto_view::hits(&hot, |r| r.contains(start));
         // A directional transition starts only on a drag its way (else the drag may scroll).
         let d = q - start;
         let drags =
