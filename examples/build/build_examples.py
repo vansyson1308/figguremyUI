@@ -415,7 +415,7 @@ def make_button(b, x, y, width=342, name="Button", hug=False):
             f = b.frame(name=vname, layout="horizontal", padding=pad, fill=fill, radius=12 if not hug else 10, w=width, h=52,
                         x=cx, y=cy, align="center", cross="center", sizing=("hug" if hug else "fixed", "hug"),
                         extra={"minHeight": 44 if hug else 52, "minWidth": 44})
-            b.text(f, "Button", "Label", color, name="label", align="center")
+            b.text(f, "Button", "Label", color, name="label", align="center", fill_width=not hug)
             return f
         return build
 
@@ -559,8 +559,9 @@ def signup_flow(b):
     xs = [0, 470, 940, 1410]
 
     def screen(name, x, padding=(24, 24, 32, 24)):
+        # Scrolls once longer or enlarged text needs more than the screen.
         return b.frame(name=name, layout="vertical", gap=24, padding=list(padding), fill="surface", w=W, h=H, x=x, y=0,
-                       align="spaceBetween", clip=True)
+                       align="spaceBetween", clip=True, extra={"overflow": "vertical"})
 
     def column(parent, name, gap=16):
         return b.frame(parent, name, layout="vertical", gap=gap, sizing=("fill", "hug"))
@@ -615,10 +616,11 @@ def signup_flow(b):
                         "0900 000 123", "Cần số điện thoại hoặc email để gửi mã xác nhận.", "contact_state")
     age = column(fbody, "Age group", gap=8)
     b.text(age, "Nhóm tuổi", "Label", "text", name="Label", fill_width=True)
-    seg_row = b.frame(age, "Segments", layout="horizontal", gap=8, sizing=("fill", "hug"))
+    # As wide as their labels, on a second row when they need one.
+    seg_row = b.frame(age, "Segments", layout="horizontal", gap=8, wrap=True, cross_gap=8, sizing=("fill", "hug"))
     segs = []
     for label, var in (("6–11 tuổi", "age_child"), ("12–17 tuổi", "age_teen"), ("Từ 18 tuổi", "age_adult")):
-        i = b.instance(chip, seg_row, name="Age " + label, sizing=("fill", "hug"))
+        i = b.instance(chip, seg_row, name="Age " + label, sizing=("hug", "hug"))
         b.override(i, "label", label)
         b.bind(i, "componentProperties/Selected", var)
         segs.append((i, label, var))
@@ -986,7 +988,9 @@ def pantry_dashboard(b):
     b.bind(updated, "characters", "updated_text")
     actions = b.frame(header, "Actions", layout="horizontal", gap=8, wrap=True, cross_gap=8, cross="center", align="max",
                       sizing=("fill", "hug"), extra={"minWidth": 280})
-    filt = b.instance(chip, actions, name="Only out of stock")
+    # At least as wide as drawn, wider when its label needs it.
+    filt = b.instance(chip, actions, name="Only out of stock", sizing=("hug", "hug"))
+    b.set(filt, {"minWidth": 170})
     b.override(filt, "label", "Only out of stock")
     b.bind(filt, "componentProperties/Selected", "filter_chip")
     fail = b.instance(switch, actions, name="Simulate a failed sync")
@@ -1317,8 +1321,9 @@ def bike_repair_booking(b):
     xs = [0, 470, 940, 1410]
 
     def screen(name, x, padding=(12, 24, 32, 24)):
+        # Scrolls once longer or enlarged text needs more than the screen.
         return b.frame(name=name, layout="vertical", gap=24, padding=list(padding), fill="surface", w=W, h=H, x=x, y=0,
-                       align="spaceBetween", clip=True)
+                       align="spaceBetween", clip=True, extra={"overflow": "vertical"})
 
     def column(parent, name, gap=16):
         return b.frame(parent, name, layout="vertical", gap=gap, sizing=("fill", "hug"))
@@ -1381,10 +1386,11 @@ def bike_repair_booking(b):
     def chip_row(parent, title, options, prefix, var, has):
         col = column(parent, title, gap=8)
         b.text(col, title, "Label", "text", name="Label", fill_width=True)
-        row = b.frame(col, "Options", layout="horizontal", gap=8, sizing=("fill", "hug"))
+        # As wide as their labels, on a second row when they need one: a time is never split in two.
+        row = b.frame(col, "Options", layout="horizontal", gap=8, wrap=True, cross_gap=8, sizing=("fill", "hug"))
         ids = []
         for n, label in enumerate(options, start=1):
-            i = b.instance(chip, row, name="%s %s" % (title, label), sizing=("fill", "hug"))
+            i = b.instance(chip, row, name="%s %s" % (title, label), sizing=("hug", "hug"))
             b.override(i, "label", label)
             b.bind(i, "componentProperties/Selected", "%s_%d" % (prefix, n))
             ids.append(i)

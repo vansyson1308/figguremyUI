@@ -147,6 +147,8 @@ pub const TOOL_NAMES: &[&str] = &[
     "check_prototype",
     "simulate_prototype",
     "run_scenarios",
+    "stress_prototype",
+    "change_impact",
     "open_file",
     "save_file",
     "undo",
@@ -174,6 +176,8 @@ const DOCUMENT_TOOLS: &[&str] = &[
     "check_prototype",
     "simulate_prototype",
     "run_scenarios",
+    "stress_prototype",
+    "change_impact",
     "save_file",
     "undo",
     "redo",
@@ -451,6 +455,40 @@ fn tools() -> Vec<Value> {
                     "id": string("One scenario's id, e.g. \"S1\" (default: every stored scenario)"),
                     "hitTest": boolean("Also say of every step made with the pointer whether a pointer would reach its layer (default false)"),
                     "viewport": viewport_schema(),
+                }),
+                &[],
+            ),
+            true,
+        ),
+        tool(
+            "stress_prototype",
+            "Try other sizes and texts",
+            "Try the prototype at other screen sizes and with other texts, on copies: the document never changes (engine `proto.stress`). Every pair of a size and a kind of text is a cell; in each one the frames are resized as a responsive prototype resizes them, the stored scenarios are walked with every pointer step tested, and what shows on the way is measured: text cut off, texts over each other, words split over two lines, layers cut off, targets too small, steps a pointer can't make. Returns {designed: {width, problems}, cells: [{index, width, height?, text, kind: designed | adaptation (the same texts at another width) | exploratory (other texts), newProblems, scenarios: {run, failed}, pointerSteps}], problems: [{rule, severity, nodes, message, evidence, suggestion, cells: [indexes], where: {screen, scenario?, stepsTaken, area?}}] (what the size or the text caused, worst and most widespread first), more, atDesign (what the design has at its own size too), missingFonts, limits}. A mended width can break another, so propose the repair in `try`: [{command, params}] is made on a copy and the whole matrix runs again: `tried` says what it `mends`, what it `breaks` and `breaksNothing`. Make the edit only then, and never resize the person's frame just to look at a size. `images: true` adds a picture of the first problems, cut round the layer. No problems means these measurements found none; whether it reads well at a size is for a person looking at the picture.",
+            obj(
+                json!({
+                    "sizes": {"type": "array", "description": "The screens to try, at most 12: a width in px, or {width, height} for a short screen, like [320, 390, 430, {\"width\": 390, \"height\": 568}]", "items": {"anyOf": [{"type": "number"}, {"type": "object", "properties": {"width": {"type": "number"}, "height": {"type": "number"}}, "required": ["width"]}]}},
+                    "texts": {"type": "array", "description": "The texts to try, at most 8 (default [\"asIs\"]): asIs, long (each text 40% longer, labels twice as long), bigNumbers, unbroken (no place to break a line), empty, enlarged (200% text size), or your own as {name, set: {<text layer id>: <text>}}. Sizes times texts: at most 48", "items": {"anyOf": [{"type": "string", "enum": ["asIs", "long", "bigNumbers", "unbroken", "empty", "enlarged"]}, {"type": "object", "properties": {"name": {"type": "string"}, "set": {"type": "object"}}, "required": ["name", "set"]}]}},
+                    "scenarios": {"type": "array", "description": "The stored scenarios to walk, by id (default: all of them)", "items": {"type": "string"}},
+                    "screens": ids_schema("Frames to look at as they open, for screens no scenario shows"),
+                    "try": {"type": "array", "description": "A repair to test on a copy: commands as in batch (node.set, component and layout commands), at most 50", "items": {"type": "object", "properties": {"command": {"type": "string"}, "params": {"type": "object"}}, "required": ["command"]}},
+                    "images": boolean("Also return pictures of the first 3 problems as image content (default false)"),
+                }),
+                &["sizes"],
+            ),
+            true,
+        ),
+        tool(
+            "change_impact",
+            "What an edit would reach",
+            "Before editing something shared, list what uses it (engine `design.impact`); nothing changes. Name exactly one of `node` (a main component, a component set, or a layer inside a main component), `variable` or `style`. Returns {subject, total, uses: [{node, name, via: instance | copy | binding | style | interaction, screen, page, overrides?, kept?}], more, screens: [{id, name, uses}], through? (variables and styles that pass the value on), scenarios: [{id, name}] (run these again after the edit), kept?}. Give `fields` (the property groups you mean to change, such as [\"fills\"]) and each copy with a value of its own for one of them says `kept: true`: a person set that on purpose, so your edit won't show there; leave it. Tell the person what the edit reaches before you make it when it reaches screens they didn't ask about.",
+            obj(
+                json!({
+                    "node": id_schema("A main component, a component set, or a layer inside a main component"),
+                    "variable": id_schema("A variable: its id, `Collection/name`, or a name only one has"),
+                    "style": id_schema("A style: its id or name"),
+                    "fields": {"type": "array", "description": "With `node`: the property groups the edit would change (fills, strokes, characters, …)", "items": {"type": "string"}},
+                    "limit": int("Uses listed, 1 to 1000 (default 100)"),
+                    "offset": int("Uses to skip (default 0)"),
                 }),
                 &[],
             ),
@@ -1011,6 +1049,10 @@ fn run_tool(b: &mut dyn Backend, name: &str, a: &Map<String, Value>, ctx: &mut C
         "check_prototype" => Ok(exec(b, "proto.check", passed(a, &["page"])).map(|v| ToolResult::json(&v))?),
         "simulate_prototype" => simulate_prototype(b, a),
         "run_scenarios" => Ok(exec(b, "proto.scenario.run", passed(a, &["id", "hitTest", "viewport"])).map(|v| ToolResult::json(&v))?),
+        "stress_prototype" => stress_prototype(b, a),
+        "change_impact" => {
+            Ok(exec(b, "design.impact", passed(a, &["node", "variable", "style", "fields", "limit", "offset"])).map(|v| ToolResult::json(&v))?)
+        }
         "open_file" => open_file(b, a, ctx),
         "save_file" => save_file(b, a, ctx),
         "undo" => travel(b, a, "edit.undo", ctx),
@@ -1251,6 +1293,8 @@ fn get_capabilities(state: &mut ToolState, b: &mut dyn Backend) -> Outcome {
             "prototypeSnapshot": has("proto.snapshot"),
             "pointerHitTest": has("proto.hitTest"),
             "scenarios": has("proto.scenario.run"),
+            "sizesAndTexts": has("proto.stress"),
+            "changeImpact": has("design.impact"),
             "flowCheck": has("proto.check"),
             "designContext": has("design.get"),
             "declaredStates": has("proto.state.list"),
@@ -2003,6 +2047,71 @@ fn simulate_prototype(b: &mut dyn Backend, a: &Map<String, Value>) -> Outcome {
         result.content.push(json!({"type": "image", "data": base64::engine::general_purpose::STANDARD.encode(&bytes), "mimeType": "image/png"}));
     }
     Ok(result)
+}
+
+/// The problems `stress_prototype` pictures with `images`.
+const STRESS_IMAGES: usize = 3;
+
+/// `stress_prototype`: the prototype at other sizes and with other texts (`proto.stress`, passed
+/// through). With `images` the first problems are drawn too, each in the first cell that has it
+/// and cut round its layer; the JSON says which picture is which (`images`).
+fn stress_prototype(b: &mut dyn Backend, a: &Map<String, Value>) -> Outcome {
+    let images = flag(a, "images")?;
+    let mut run = exec(b, "proto.stress", passed(a, &["sizes", "texts", "scenarios", "screens", "try"]))?;
+    let mut pictures = Vec::new();
+    if images {
+        let problems = run.get("problems").and_then(Value::as_array).cloned().unwrap_or_default();
+        let stored = if problems.is_empty() { Value::Null } else { exec(b, "proto.scenario.list", json!({}))? };
+        let mut infos = Vec::new();
+        for (i, problem) in problems.iter().take(STRESS_IMAGES).enumerate() {
+            let drawn = stress_picture(a, &run, &stored, problem)
+                .ok_or_else(|| "its scenario is no longer stored".to_string())
+                .and_then(|params| exec(b, "proto.snapshot", params))
+                .and_then(|shot| decode_data(&shot).map(|bytes| (shot, bytes)));
+            infos.push(match drawn {
+                Ok((shot, bytes)) => {
+                    let (width, height) = png_info(&bytes);
+                    pictures
+                        .push(json!({"type": "image", "data": base64::engine::general_purpose::STANDARD.encode(&bytes), "mimeType": "image/png"}));
+                    json!({"problem": i, "cell": problem.pointer("/cells/0"), "around": shot.get("around"), "width": width, "height": height})
+                }
+                Err(why) => {
+                    b.take_error_detail();
+                    json!({"problem": i, "error": why})
+                }
+            });
+        }
+        if let Some(o) = run.as_object_mut() {
+            o.insert("images".into(), Value::Array(infos));
+        }
+    }
+    let mut out = ToolResult::json(&run);
+    out.content.append(&mut pictures);
+    Ok(out)
+}
+
+/// The `proto.snapshot` that shows `problem` of the stress run `run`: its scenario up to where it
+/// was seen, in the first cell that has it.
+fn stress_picture(a: &Map<String, Value>, run: &Value, stored: &Value, problem: &Value) -> Option<Value> {
+    let cell = run.get("cells")?.get(usize::try_from(problem.pointer("/cells/0")?.as_u64()?).ok()?)?;
+    let name = cell.get("text")?;
+    // A text of the caller's own goes back as it was given: the result only names it.
+    let given = a.get("texts").and_then(Value::as_array).and_then(|l| l.iter().find(|t| t.get("name") == Some(name)));
+    let mut params = json!({
+        "as": {"width": cell.get("width"), "text": given.unwrap_or(name)},
+        "around": problem.pointer("/nodes/0/id"),
+    });
+    let (start, steps) = match problem.pointer("/where/scenario") {
+        Some(id) => {
+            let scenario = stored.get("scenarios")?.as_array()?.iter().find(|s| s.get("id") == Some(id))?;
+            let taken = usize::try_from(problem.pointer("/where/stepsTaken")?.as_u64()?).ok()?;
+            (scenario.get("start")?.clone(), scenario.get("steps")?.as_array()?.iter().take(taken).cloned().collect())
+        }
+        None => (problem.pointer("/where/screen/id")?.clone(), Vec::new()),
+    };
+    params["start"] = start;
+    params["steps"] = Value::Array(steps);
+    Some(params)
 }
 
 /// `open_file`: the file opens in front and is the working document from here on (`moved`).

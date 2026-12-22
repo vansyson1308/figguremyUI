@@ -5,6 +5,7 @@ mod alternatives;
 mod checks;
 mod context;
 mod findings;
+mod impact;
 mod required;
 
 use figcraft_doc::{Document, NodeId};
@@ -106,7 +107,7 @@ fn strings(v: &Value) -> Vec<String> {
 }
 
 /// Every `design.*` command with whether it is an undo step: reading and checking never are.
-const COMMANDS: [(&str, bool); 32] = [
+const COMMANDS: [(&str, bool); 33] = [
     ("design.get", false),
     ("design.forNode", false),
     ("design.brief.set", true),
@@ -139,6 +140,7 @@ const COMMANDS: [(&str, bool); 32] = [
     ("design.alternative.compare", false),
     ("design.alternative.choose", true),
     ("design.alternative.remove", true),
+    ("design.impact", false),
 ];
 
 #[test]

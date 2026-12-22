@@ -204,6 +204,15 @@ pub(super) fn same_problem(f: &Finding, found: &Found) -> bool {
     }
 }
 
+/// What the rules that measure a layout find under `roots`, at whatever stage the file is.
+pub(crate) fn measured(doc: &Document, roots: &[NodeId]) -> Vec<Found> {
+    let mut out = clipping::text(doc, roots);
+    out.extend(clipping::no_font(doc, roots));
+    out.extend(clipping::content(doc, roots));
+    out.extend(target::small(doc, roots));
+    out
+}
+
 /// Whether layer `id` shows: it and everything around it is visible.
 fn shows(doc: &Document, id: NodeId) -> bool {
     let visible = |i: NodeId| doc.node(i).is_some_and(|n| n.visible);
@@ -212,7 +221,7 @@ fn shows(doc: &Document, id: NodeId) -> bool {
 
 /// The layers of `scope` that show, each with everything showing inside it, in layer order and
 /// once each (pages themselves aren't layers).
-fn shown_layers(doc: &Document, scope: &[NodeId]) -> Vec<NodeId> {
+pub(crate) fn shown_layers(doc: &Document, scope: &[NodeId]) -> Vec<NodeId> {
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
     for root in scope.iter().copied().filter(|r| shows(doc, *r)) {

@@ -33,6 +33,8 @@ mod scenario;
 pub(crate) use scenario::{Walk, walks};
 mod states;
 pub(crate) use states::not_a_screen;
+mod stress;
+pub(crate) use stress::{case as stress_case, copy_as as stress_copy};
 
 #[cfg(test)]
 mod tests;
@@ -175,6 +177,13 @@ pub fn specs() -> Vec<CommandSpec> {
             "{id? (a scenario id: S1; default: every stored scenario), hitTest? (true: also ask of every step made with the pointer whether a pointer would reach its layer), viewport? ({width, height}: the screen the hit test looks at; needs hitTest)}  runs them headless on a copy of the file, each stopping at its first failing step; simulated, as proto.simulate → {passed (no scenario failed), simulated: true, notModelled: [what the simulator leaves out], knownDifferences: [where it and the player still differ], total, failed, results: [{id, name, passed, failedStep? (index), failures (of that step, else of the final expect), steps (as proto.simulate), stepsTaken, screens, screenCount (as proto.simulate), hitTest? (counts for its steps)}], hitTest? (counts for all of them; `passed` and `failed` stay about the state rules)}",
             false,
             scenario::run_stored
+        ),
+        spec!(
+            stress::CMD,
+            "Try other sizes and texts",
+            "{sizes: [a width in px, or {width, height? (what shows of it: a short screen)}] (1–12), texts? [asIs | long (each text 40% longer, short labels twice) | bigNumbers (numbers three digits longer) | unbroken (no place to break a line) | empty | enlarged (200%) | {name, set: {text layer id: text}}] (default [asIs]), scenarios? [ids] (default: every stored one), screens? [top-level frame ids] (looked at as they open, instead of scenarios unless those are given too; default without scenarios: the page's), try? [{command, params}] (an edit to try on the copies: commands that edit layers, styles, variables and components)}  lays out copies of the file at every size with every kind of text (at most 48), walks the scenarios through each with hit tests, and measures every state they show; the file never changes → {designed: {width, problems (at its own size)}, resized: [the screens and full-width sheets that took the size], cells: [{index, width, height?, text, kind: designed (its own width and texts) | adaptation (its texts at another width) | exploratory (changed texts), newProblems, scenarios: {run, failed}, pointerSteps: {tested, contradicted, inconclusive}, textsLeft?}], problems: [{rule (text.clipped, text.overlap, text.brokenWord (split over two lines), layout.clippedContent, target.small, text.noFont, scenario.blocked: a pointer can't make a step, scenario.fails), severity, nodes: [{id, name}], message, evidence, suggestion, cells: [indexes], where: {screen, scenario?, stepsTaken, area? [x, y, width, height]}}] (what the design doesn't have at its own size), more, atDesign: [{rule, nodes, message, cells}] (what it has there too), missingFonts, limits, tried?: {breaksNothing, mended, broken, stays (counts), mends, breaks: [problems as above, with the cells they went from or came to; atDesign: true: at its own size]}}. A picture of a cell: proto.snapshot with `as`",
+            false,
+            stress::stress
         ),
     ]
 }

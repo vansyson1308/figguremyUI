@@ -125,6 +125,28 @@ would ask that question of Confirm, on purpose, for a person to answer. Required
 estimated price on the summary before booking, linked to the Value text of the
 estimated-price row on Confirm.
 
+## Other widths, longer texts
+
+The two phone examples are drawn at 390 px and the dashboard at 1440 px. `stress_prototype` tries
+them at the widths and with the texts their readers bring, on copies:
+
+```sh
+#   stress_prototype {"sizes": [320, 360, 390, 430], "texts": ["asIs", "long", "enlarged"], "images": true}
+```
+
+As first drawn they passed every check at every width with their own texts, and failed with
+others: at 200% text the sign-up's start button was off a 320 px screen that didn't scroll, and
+longer or enlarged labels were cut inside the choices. Letting the labels wrap mended that and
+split "08:30" over two lines, which the picture showed and a rule now measures
+(`text.brokenWord`). The repair that breaks nothing: screens that scroll when they need to, and
+rows of choices as wide as their labels that go on to a second line.
+
+![Before and after, at 320 px: the sign-up form with longer texts, whose age choices were cut and now wrap; the bike booking with 200% text, whose days and times were cut and now wrap](images/m12-sizes-before-after.png)
+
+`crates/mcp/tests/it/stress.rs` keeps it so: the phone examples at 320, 360, 390 and 430 px and on
+a 320×568 px screen with five kinds of text, the dashboard at 360, 768, 1024 and 1440 px. What is
+left: with 200% text the dashboard's header controls are cut at 360 and 768 px.
+
 ## A covered button
 
 `examples/build/covered-button.jsonl` is a small control sheet, not a design: a phone screen where

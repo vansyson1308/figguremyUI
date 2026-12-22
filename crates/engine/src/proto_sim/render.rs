@@ -22,6 +22,25 @@ pub(super) fn overlay_rect(sim: &Sim, o: &Overlay) -> Option<Rect> {
     (r.x0.is_finite() && r.y0.is_finite()).then_some(r)
 }
 
+/// Where `layer` is in the picture [`render`] draws (page units from its top left): on the screen,
+/// or on the open overlay that holds it. `None` when neither does.
+pub fn layer_rect(sim: &Sim, layer: NodeId) -> Option<Rect> {
+    let doc = sim.document();
+    let base = doc.world_bounds(sim.screen())?;
+    let own = doc.world_bounds(layer)?;
+    let inside = |root: NodeId| layer == root || doc.ancestors(layer).contains(&root);
+    let by = match sim.overlays().iter().rev().find(|o| inside(o.id)) {
+        Some(o) => {
+            let (placed, at) = (overlay_rect(sim, o)?, doc.world_bounds(o.id)?);
+            (placed.x0 - at.x0, placed.y0 - at.y0)
+        }
+        None if inside(sim.screen()) => (0.0, 0.0),
+        None => return None,
+    };
+    let r = Rect::new(own.x0 + by.0 - base.x0, own.y0 + by.1 - base.y0, own.x1 + by.0 - base.x0, own.y1 + by.1 - base.y0);
+    r.is_finite().then_some(r)
+}
+
 /// The prototype background of the page holding `id`.
 fn background(sim: &Sim, id: NodeId) -> Option<Color> {
     let doc = sim.document();

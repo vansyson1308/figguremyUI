@@ -232,7 +232,7 @@ fn describe(doc: &Document, a: &StepAction) -> String {
 }
 
 /// Why scenario `sc` doesn't pass, as one finding.
-fn failure(doc: &Document, sc: &Scenario, r: &Run) -> Found {
+pub(super) fn failure(doc: &Document, sc: &Scenario, r: &Run) -> Found {
     let step = r.failed_step.and_then(|i| Some((i, sc.steps.get(i)?)));
     let (place, layer) = match step {
         Some((i, step)) => (format!("steps[{i}] ({})", describe(doc, &step.action)), step.action.node()),

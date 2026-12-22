@@ -103,7 +103,7 @@ mod vars;
 pub(crate) mod tests;
 
 pub(crate) use expect::names_variant;
-pub use render::{render, render_png};
+pub use render::{layer_rect, render, render_png};
 pub use state::{OverlayInfo, State, VariantInfo};
 pub(crate) use steps::{gesture_name, reacting, shows_in, trigger_of};
 pub use vars::find_variable;

@@ -33,6 +33,8 @@ const CMD: &str = "proto.snapshot";
 
 /// The largest side of a picture, in pixels (what a headless page render is held to as well).
 pub const MAX_SIDE: f64 = 4096.0;
+/// What is shown on each side of the layer a picture is cut round (page units).
+const BESIDE: f64 = 40.0;
 /// The scales a picture may be asked for (pixels per page unit).
 pub const SCALES: std::ops::RangeInclusive<f64> = 0.1..=4.0;
 
@@ -45,7 +47,7 @@ pub fn specs() -> Vec<CommandSpec> {
     vec![spec!(
         CMD,
         "Picture of a prototype state",
-        "{start? (a top-level frame id; default as proto.simulate: the selected frame, else the first flow, else the first frame), steps? [the steps proto.simulate takes: {type: gesture, node, gesture?} | {type: key, key} | {type: wait} | {type: clickOutside} | {type: setVariable, variable, value}, the shorthand {click: <layer id>} (any gesture's name) or {key: \"Enter\"}; a step's expect and note are accepted and not looked at; default: none, the start screen as it opens], scale? (pixels per page unit, 0.1 to 4; default 1; lowered so that the larger side is at most 4096 pixels), path? (write the PNG there instead of returning it)}  plays the steps headless on a copy of the file, which never changes, and draws the state they lead to: the screen with the open overlays over it where the player puts them, each over its dimming colour. Every step runs, also after one that set nothing off. The picture is the screen's own box: no device, nothing scrolled, no animation in progress → {format: png, width, height, scale (the one used), start, state (as proto.simulate), steps: [{index, action, fired, effects, problem?, state: {screen, screenName, overlays}}], stepsTaken, simulated: true, notModelled, knownDifferences (as proto.simulate), data (base64) | path + bytes}",
+        "{start? (a top-level frame id; default as proto.simulate: the selected frame, else the first flow, else the first frame), steps? [the steps proto.simulate takes: {type: gesture, node, gesture?} | {type: key, key} | {type: wait} | {type: clickOutside} | {type: setVariable, variable, value}, the shorthand {click: <layer id>} (any gesture's name) or {key: \"Enter\"}; a step's expect and note are accepted and not looked at; default: none, the start screen as it opens], scale? (pixels per page unit, 0.1 to 4; default 1; lowered so that the larger side is at most 4096 pixels), as? ({width?, text?}: on a copy whose screens are this wide or have these texts, a cell of proto.stress), around? (a layer id: only the part of the picture round that layer, with a little of what is beside it; a layer that isn't in the picture leaves it whole and `around` is null), path? (write the PNG there instead of returning it)}  plays the steps headless on a copy of the file, which never changes, and draws the state they lead to: the screen with the open overlays over it where the player puts them, each over its dimming colour. Every step runs, also after one that set nothing off. The picture is the screen's own box: no device, nothing scrolled, no animation in progress → {format: png, width, height, scale (the one used), around? ([x, y, width, height] of the part shown, page units from the picture's top left), start, state (as proto.simulate), steps: [{index, action, fired, effects, problem?, state: {screen, screenName, overlays}}], stepsTaken, simulated: true, notModelled, knownDifferences (as proto.simulate), data (base64) | path + bytes}",
         false,
         snapshot
     )]
@@ -148,6 +150,22 @@ fn actions(v: &Value) -> Result<Vec<StepAction>> {
     list.iter().enumerate().map(|(i, s)| action(s, &format!("steps[{i}]"))).collect()
 }
 
+/// The part of `pix` (drawn at `scale`) round `layer`, with [`BESIDE`] page units on each side, and
+/// its place in the picture. `None` when the layer isn't in it.
+fn cropped(sim: &Sim, pix: &figcraft_render::Pixmap, scale: f64, layer: NodeId) -> Option<(figcraft_render::Pixmap, [f64; 4])> {
+    let r = crate::proto_sim::layer_rect(sim, layer)?;
+    let clamp = |v: f64, max: u32| (v * scale).round().clamp(0.0, f64::from(max)) as u32;
+    let (x0, x1) = (clamp(r.x0 - BESIDE, pix.width()), clamp(r.x1 + BESIDE, pix.width()));
+    let (y0, y1) = (clamp(r.y0 - BESIDE, pix.height()), clamp(r.y1 + BESIDE, pix.height()));
+    let part = pix.clone_rect(figcraft_render::IntRect::from_ltrb(
+        i32::try_from(x0).ok()?,
+        i32::try_from(y0).ok()?,
+        i32::try_from(x1).ok()?,
+        i32::try_from(y1).ok()?,
+    )?)?;
+    Some((part, [x0, y0, x1 - x0, y1 - y0].map(|v| (f64::from(v) / scale * 10.0).round() / 10.0)))
+}
+
 /// What shows in `sim`: the screen and the open overlays, as each step of `proto.simulate` says it.
 fn showing(sim: &Sim) -> Value {
     let state = serde_json::to_value(sim.state()).unwrap_or(Value::Null);
@@ -173,7 +191,8 @@ fn snapshot(s: &mut Session, p: &Value) -> Result<Value> {
         Some(id) => id,
         None => crate::cmd::proto::default_start(ds).ok_or_else(|| bad(CMD, "no frame to start at: the page has no top-level frame"))?,
     };
-    let mut sim = Sim::new(&ds.doc, start).map_err(|why| bad_param(CMD, "start", format!("`start`: {why}")))?;
+    let copy = crate::proto_verify::stress_case(CMD, &ds.doc, p)?.map(|case| crate::proto_verify::stress_copy(&ds.doc, start, &case));
+    let mut sim = Sim::new(copy.as_ref().unwrap_or(&ds.doc), start).map_err(|why| bad_param(CMD, "start", format!("`start`: {why}")))?;
     let mut reports = Vec::with_capacity(steps.len());
     for (index, step) in steps.iter().enumerate() {
         let outcome = sim.step(step);
@@ -196,6 +215,10 @@ fn snapshot(s: &mut Session, p: &Value) -> Result<Value> {
     let scale = asked.min(MAX_SIDE / side);
     let pix =
         crate::proto_sim::render(&sim, scale).ok_or_else(|| EngineError::Other(format!("the screen {screen} couldn't be drawn at scale {scale}")))?;
+    let round = opt_id(CMD, p, "around")?;
+    let part = round.map(|layer| cropped(&sim, &pix, scale, layer));
+    let shown = part.as_ref().map(|c| c.as_ref().map(|(_, r)| *r));
+    let pix = part.flatten().map_or(pix, |(part, _)| part);
     let bytes = figcraft_render::encode_export(&pix, ExportFormat::Png, doc.color_profile).map_err(EngineError::Other)?;
     let mut out = json!({
         "format": "png",
@@ -211,6 +234,9 @@ fn snapshot(s: &mut Session, p: &Value) -> Result<Value> {
         "knownDifferences": crate::proto_verify::KNOWN_DIFFERENCES.iter().map(|(_, says)| *says).collect::<Vec<_>>(),
     });
     let Some(o) = out.as_object_mut() else { return Ok(out) };
+    if let Some(shown) = shown {
+        o.insert("around".into(), json!(shown));
+    }
     match path {
         Some(path) => {
             crate::file_access::write(&path, &bytes)?;

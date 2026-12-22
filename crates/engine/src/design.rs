@@ -20,6 +20,7 @@ mod checks;
 mod compare;
 mod context;
 mod findings;
+mod impact;
 mod input;
 mod required;
 #[cfg(test)]
@@ -28,6 +29,7 @@ mod tests;
 use crate::cmd::CommandSpec;
 
 pub use checks::{MAX_FACTS, min_stage, rules, shown_in_states};
+pub(crate) use checks::{measured, shown_layers};
 pub(crate) use input::{USER, actor, agent, author_name};
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -35,5 +37,6 @@ pub fn specs() -> Vec<CommandSpec> {
     all.extend(required::specs());
     all.extend(findings::specs());
     all.extend(alternatives::specs());
+    all.extend(impact::specs());
     all
 }
