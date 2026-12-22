@@ -1511,7 +1511,7 @@ Headless (one session, no windows) and in the browser the two commands do nothin
  "roots": null,
  "workingDocument": {"id": 1, "name": "Untitled", "revision": 1, "front": true},
  "documents": [{"id": 1, "name": "Untitled", "revision": 1, "front": true}],
- "commands": 702,
+ "commands": 708,
  "features": {"prototypeSimulator": true, "prototypeSnapshot": true, "pointerHitTest": true, "scenarios": true, "sizesAndTexts": true, "changeImpact": true, "flowCheck": true,
               "designContext": true, "declaredStates": true, "requiredElements": true,
               "checks": ["contrast.text", "contrast.unmeasured", "text.clipped", "…", "context.requiredMissing", "flow.brokenTarget", "…", "scenario.fails", "scenario.blocked", "…", "states.none", "…"],
@@ -1844,8 +1844,15 @@ still returned, with `image: {error}`.
   `question`, `compare` (facts, never a ranking), `choose`, `remove`.
 - Required elements of the brief: `design.required.add` / `set` / `remove` / `accept`.
 - The prototype: `proto.check`, `proto.simulate`, `proto.snapshot`, `proto.scenario.add` / `set` /
-  `remove` / `list` / `run`, `proto.hitTest`, `proto.stress`, `proto.endState.set` / `list` / `accept`, `proto.state.set` /
+  `remove` / `list` / `run`, one step at a time with `proto.scenario.step.add` / `set` / `move` /
+  `duplicate` / `remove`, `proto.scenario.retarget`, `proto.hitTest`, `proto.stress`, `proto.endState.set` / `list` / `accept`, `proto.state.set` /
   `remove` / `accept` / `list`.
+
+A stored scenario names its layers by id. When one of them is deleted, `proto.scenario.list` gives
+it under `missing` (`[{at, id}]`), the scenario fails, and nothing is guessed: a layer of the same
+name may be another one. The rest of the scenario can still be edited. Ask which layer took its
+place, then `proto.scenario.retarget {from, to}` puts it everywhere the old one stood, in every
+scenario you may edit or in none.
 
 `proto.snapshot {start?, steps?, scale?, path?}` is the picture on its own: it plays the steps
 `proto.simulate` takes (a step's `expect` is not looked at, and every step runs) on a copy of the

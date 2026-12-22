@@ -448,7 +448,6 @@ fn scenarios_run_and_show_the_step_that_failed_and_the_flow_check_lists_facts() 
     let mut w = Win::new(s);
     w.open(Section::Flow);
     assert!(w.says("Continue reaches Done") && w.says("The one action works") && w.says("1 step"));
-    assert!(w.says("AI agents and the command line write scenarios"), "said once, quietly: steps aren't edited here");
     assert_eq!(w.shown()["scenarioRun"], Value::Null);
     w.button("Run all");
     let run = w.shown()["scenarioRun"].clone();
@@ -1378,4 +1377,122 @@ fn a_new_forms_first_field_shows_with_its_whole_focus_ring() {
     let field = w.controls("What must the design show, and where?")[0];
     let ring = field.expand(6.0 + crate::a11y::RING_MARGIN);
     assert!(body.contains_rect(ring), "the ring {ring:?} inside the body {body:?}");
+}
+
+/// The middle of layer `id` in the window.
+fn on_canvas(w: &Win, id: NodeId) -> Pos2 {
+    let b = w.app.session.doc().unwrap().world_bounds(id).unwrap();
+    let c = b.center();
+    let at = w.app.to_screen(c.x, c.y);
+    assert!(w.app.canvas.rect.contains(at), "{id} is on the part of the canvas that shows");
+    at
+}
+
+/// A person writes a scenario from nothing: what it is about, where it starts and what is
+/// clicked, both by pointing at the canvas, and what should be true, read off the prototype.
+#[test]
+fn a_scenario_is_written_by_hand_and_passes() {
+    let (s, home, done, go) = two_screens();
+    let mut w = Win::new(s);
+    w.run("view.zoomFit", json!({}));
+    w.open(Section::Flow);
+    w.button("New scenario");
+    // The form opens with the keyboard in its first field.
+    w.type_text("Continue to the end");
+    w.button("Save");
+    assert!(w.says("Choose the screen it starts on."), "{:?}", w.texts());
+    w.button("Pick on the canvas");
+    assert_eq!(w.shown()["picking"], json!(true));
+    assert!(w.says("Click the layer on the canvas. Esc cancels."));
+    // A click on the button inside it means its screen.
+    let on_button = on_canvas(&w, go);
+    w.click(on_button);
+    assert_eq!(w.shown()["picking"], json!(false));
+    assert!(w.app.session.ds().unwrap().selection.is_empty(), "the click chose a layer for the form and selected nothing");
+    w.button("Save");
+    let stored = w.design().scenarios.clone();
+    assert_eq!((stored.len(), stored[0].name.as_str(), stored[0].start), (1, "Continue to the end", home));
+
+    // It goes on to the first step. Without a layer the engine says what is missing.
+    assert!(w.says("What does the person do?") && w.says("No layer chosen yet."));
+    w.button("Save");
+    assert!(w.design().scenarios[0].steps.is_empty());
+    // Escape ends the pick and keeps the form.
+    w.button("Pick on the canvas");
+    w.key(Key::Escape);
+    assert_eq!((w.shown()["picking"].clone(), w.shown()["form"].clone()), (json!(false), json!("step")), "{}", w.shown());
+    w.button("Pick on the canvas");
+    w.click(on_button);
+    assert!(!w.says("No layer chosen yet."));
+    w.button("Fill in what happens now");
+    assert!(w.says("The screen is “Done”"), "{:?}", w.texts());
+    w.button("Save");
+    let sc = w.design().scenarios[0].clone();
+    assert_eq!((sc.steps.len(), sc.steps[0].action.node(), sc.steps[0].expect.screen), (1, Some(go), Some(done)));
+    w.button("Run");
+    assert_eq!(w.shown()["scenarioRun"]["results"][0]["passed"], json!(true));
+
+    // Another step, copied, moved and taken away: each is one command and one undo step.
+    w.press("Duplicate step 1", 0);
+    w.press("Edit", 2);
+    w.button("Wait");
+    w.button("Save");
+    let kinds = |w: &Win| -> Vec<bool> { w.design().scenarios[0].steps.iter().map(|s| s.action.node().is_some()).collect() };
+    assert_eq!(kinds(&w), [true, false]);
+    w.button("Move step 2 earlier");
+    assert_eq!(kinds(&w), [false, true]);
+    w.button("Remove step 1");
+    assert_eq!(kinds(&w), [true]);
+    w.run("edit.undo", json!({}));
+    assert_eq!(kinds(&w), [false, true]);
+}
+
+/// A deleted button that comes back under its old name is not taken for it: the panel says what
+/// is gone, and the scenario follows the layer a person points at.
+#[test]
+fn a_scenario_whose_layer_is_gone_is_mended_by_pointing_at_the_new_one() {
+    let (mut s, home, done, go) = two_screens();
+    ex(&mut s, "proto.scenario.add", json!({"name": "Go on", "start": home, "steps": [{"click": go, "expect": {"screen": done}}]}));
+    ex(&mut s, "edit.delete", json!({"ids": [go]}));
+    let again = json!({"x": 20, "y": 20, "width": 120, "height": 48, "parent": home, "props": {"name": "Continue"}});
+    let new = idv(&ex(&mut s, "shape.rectangle", again));
+    ex(&mut s, "proto.interaction.add", json!({"id": new, "trigger": {"type": "onClick"}, "action": {"type": "navigate", "dest": done}}));
+    ex(&mut s, "select.set", json!({"ids": []}));
+    let mut w = Win::new(s);
+    w.run("view.zoomFit", json!({}));
+    w.open(Section::Flow);
+    let gone = format!("A layer this scenario uses is gone ({go}).");
+    assert!(w.says(&gone) && w.says("It is named in 1 place."), "{:?}", w.texts());
+    w.button("Run");
+    assert_eq!(w.shown()["scenarioRun"]["results"][0]["passed"], json!(false));
+    w.button("Pick on the canvas");
+    let at = on_canvas(&w, new);
+    w.click(at);
+    assert!(!w.says(&gone));
+    assert_eq!(w.design().scenarios[0].steps[0].action.node(), Some(new));
+    w.button("Run");
+    assert_eq!(w.shown()["scenarioRun"]["results"][0]["passed"], json!(true));
+    // The keyboard's way: the layer selected in the Layers list.
+    w.run("edit.undo", json!({}));
+    w.run("select.set", json!({"ids": [new]}));
+    w.button("Use the selected layer");
+    assert_eq!(w.design().scenarios[0].steps[0].action.node(), Some(new));
+}
+
+/// Two hands on one scenario: a step an agent changed while its form was open is not saved over.
+#[test]
+fn a_step_changed_meanwhile_is_not_saved_over() {
+    let (s, home, done, go) = two_screens();
+    let mut w = Win::new(s);
+    w.agent("proto.scenario.add", json!({"name": "Go on", "start": home, "steps": [{"click": go}, {"type": "wait"}]})).unwrap();
+    w.open(Section::Flow);
+    w.button("Show the steps");
+    w.press("Edit", 1);
+    assert!(w.controls("Duplicate step 2").is_empty(), "the other steps stay put while one is written");
+    w.agent("proto.scenario.step.set", json!({"id": "S1", "index": 0, "expect": {"screen": done}})).unwrap();
+    w.button("Save");
+    assert!(w.says("This step was changed while you were writing."));
+    assert_eq!(w.design().scenarios[0].steps[0].expect.screen, Some(done), "the agent's edit stands");
+    w.button("Cancel");
+    assert!(w.says("The screen is “Done”"));
 }

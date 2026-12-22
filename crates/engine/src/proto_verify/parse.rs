@@ -225,28 +225,53 @@ pub(super) fn steps(cmd: &str, v: &Value, at: &str) -> Result<Vec<Step>> {
     list(cmd, v, at)?.iter().enumerate().map(|(i, s)| step(cmd, s, &format!("{at}[{i}]"))).collect()
 }
 
+/// Call `f` with every layer scenario `s` names and where it says so (`start`, `steps[2].node`,
+/// `steps[2].expect.visible[0]`, `expect.screen`), in that order; `f` may put another in its place.
+pub(super) fn each_layer(s: &mut Scenario, f: &mut dyn FnMut(&str, &mut NodeId)) {
+    f("start", &mut s.start);
+    for (i, step) in s.steps.iter_mut().enumerate() {
+        if let StepAction::Gesture { node, .. } = &mut step.action {
+            f(&format!("steps[{i}].node"), node);
+        }
+        each_expected(&mut step.expect, &format!("steps[{i}].expect"), f);
+    }
+    each_expected(&mut s.expect, "expect", f);
+}
+
+fn each_expected(e: &mut Expect, at: &str, f: &mut dyn FnMut(&str, &mut NodeId)) {
+    if let Some(id) = &mut e.screen {
+        f(&format!("{at}.screen"), id);
+    }
+    for (key, ids) in [("overlays", e.overlays.as_mut()), ("visible", Some(&mut e.visible)), ("hidden", Some(&mut e.hidden))] {
+        for (i, id) in ids.into_iter().flatten().enumerate() {
+            f(&format!("{at}.{key}[{i}]"), id);
+        }
+    }
+    for (i, v) in e.variants.iter_mut().enumerate() {
+        f(&format!("{at}.variants[{i}].instance"), &mut v.instance);
+    }
+    for (i, t) in e.text.iter_mut().enumerate() {
+        f(&format!("{at}.text[{i}].node"), &mut t.node);
+    }
+}
+
 /// A stored scenario must point at layers that exist, and start on a top-level frame: the first
-/// thing that doesn't is the error, named by where the scenario says it.
-pub(super) fn validate(cmd: &str, doc: &Document, s: &Scenario) -> Result<()> {
-    let exists = |id: NodeId, at: &str| if doc.contains(id) { Ok(()) } else { Err(bad(cmd, format!("`{at}`: no layer {id}"))) };
-    exists(s.start, "start")?;
-    if doc.top_level_frame(s.start) != Some(s.start) {
+/// thing that doesn't is the error, named by where the scenario says it. A layer that is gone
+/// from the file may stay where the scenario as it was (`before`) named it, so that one deleted
+/// layer doesn't block every other edit.
+pub(super) fn validate(cmd: &str, doc: &Document, s: &Scenario, before: Option<&Scenario>) -> Result<()> {
+    let kept = before.map(super::steps::named).unwrap_or_default();
+    let mut wrong = None;
+    each_layer(&mut s.clone(), &mut |at, id| {
+        if wrong.is_none() && !doc.contains(*id) && !kept.contains(id) {
+            wrong = Some(bad(cmd, format!("`{at}`: no layer {id}")));
+        }
+    });
+    if let Some(e) = wrong {
+        return Err(e);
+    }
+    if doc.contains(s.start) && doc.top_level_frame(s.start) != Some(s.start) {
         return Err(bad(cmd, format!("`start`: {} isn't a top-level frame", crate::proto_sim::label(doc, s.start))));
     }
-    let expected = |e: &Expect, at: &str| -> Result<()> {
-        e.screen.map_or(Ok(()), |id| exists(id, &format!("{at}.screen")))?;
-        let lists = [("overlays", e.overlays.clone().unwrap_or_default()), ("visible", e.visible.clone()), ("hidden", e.hidden.clone())];
-        for (key, ids) in lists {
-            ids.iter().enumerate().try_for_each(|(i, id)| exists(*id, &format!("{at}.{key}[{i}]")))?;
-        }
-        e.variants.iter().enumerate().try_for_each(|(i, v)| exists(v.instance, &format!("{at}.variants[{i}].instance")))?;
-        e.text.iter().enumerate().try_for_each(|(i, t)| exists(t.node, &format!("{at}.text[{i}].node")))
-    };
-    for (i, step) in s.steps.iter().enumerate() {
-        if let Some(node) = step.action.node() {
-            exists(node, &format!("steps[{i}].node"))?;
-        }
-        expected(&step.expect, &format!("steps[{i}].expect"))?;
-    }
-    expected(&s.expect, "expect")
+    Ok(())
 }

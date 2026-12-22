@@ -97,7 +97,7 @@ mod expect;
 mod render;
 mod state;
 mod steps;
-mod vars;
+pub(crate) mod vars;
 
 #[cfg(test)]
 pub(crate) mod tests;

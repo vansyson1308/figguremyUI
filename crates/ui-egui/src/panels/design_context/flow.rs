@@ -2,8 +2,8 @@
 //! simulator with what each step did; what the flow check finds on the page, as facts; and the
 //! frames declared as places where a flow may end; then the states of the screens (`states.rs`).
 //!
-//! Scenario steps are written by AI agents and from the command line (`proto.scenario.add`); this
-//! panel reads, runs and removes them.
+//! Scenarios are written here (`steps.rs`), by AI agents and from the command line
+//! (`proto.scenario.*`), with the same commands.
 
 use egui::Ui;
 use figcraft_doc::NodeId;
@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use super::findings::found;
 use super::{
     Cx, act, author_name, authorship, body, button, chip, entry, flow_row, go_to, heading, keep, link, pad, part, primary, quiet, reach, refusal_for,
+    steps::{self, Place},
     steps_text, strong,
 };
 use crate::FigApp;
@@ -32,7 +33,7 @@ const GESTURES: [(Gesture, &str); 8] = [
 ];
 
 /// A layer as a sentence names it: its name in quotes, or that it is gone.
-fn layer(cx: &Cx, id: NodeId) -> String {
+pub(super) fn layer(cx: &Cx, id: NodeId) -> String {
     match cx.name(id) {
         Some(name) => format!("“{name}”"),
         None => trf("missing layer ({id})", &[("id", &id)]),
@@ -40,7 +41,7 @@ fn layer(cx: &Cx, id: NodeId) -> String {
 }
 
 /// What a step does, in words.
-fn step_text(cx: &Cx, action: &StepAction) -> String {
+pub(super) fn step_text(cx: &Cx, action: &StepAction) -> String {
     match action {
         StepAction::Gesture { node, gesture } => {
             let key = GESTURES.iter().find(|(g, _)| g == gesture).map_or("{layer}", |(_, text)| text);
@@ -83,12 +84,21 @@ fn scenarios(app: &mut FigApp, ui: &mut Ui, cx: &Cx) {
     );
     let list = &cx.design.scenarios;
     pad(ui, |ui| {
-        quiet(ui, tr("AI agents and the command line write scenarios (proto.scenario.add). Here you can read, run and remove them."));
-        ui.add_space(4.0);
         if list.is_empty() {
             quiet(ui, tr("No scenarios are stored in this file."));
-        } else if primary(ui, tr("Run all")) {
-            run(app, None);
+            ui.add_space(4.0);
+        }
+        if steps::scenario_open(app, None) {
+            steps::scenario_form(app, ui, cx);
+        } else {
+            flow_row(ui, |ui| {
+                if !list.is_empty() && primary(ui, tr("Run all")) {
+                    run(app, None);
+                }
+                if button(ui, tr("New scenario")) {
+                    steps::open_scenario(app, cx, None);
+                }
+            });
         }
         refusal_for(app, ui, "scenarios");
         if let Some(ran) = app.ui.context.results(cx.uid).and_then(|r| r.scenario_run.as_ref()) {
@@ -109,6 +119,10 @@ fn scenarios(app: &mut FigApp, ui: &mut Ui, cx: &Cx) {
 }
 
 fn scenario(app: &mut FigApp, ui: &mut Ui, cx: &Cx, s: &Scenario) {
+    if steps::scenario_open(app, Some(&s.id)) {
+        steps::scenario_form(app, ui, cx);
+        return;
+    }
     flow_row(ui, |ui| {
         quiet(ui, &s.id);
         quiet(ui, &steps_text(s.steps.len()));
@@ -130,6 +144,7 @@ fn scenario(app: &mut FigApp, ui: &mut Ui, cx: &Cx, s: &Scenario) {
             }
         }
     });
+    steps::repairs(app, ui, cx, s);
     // What the last run said about this scenario.
     let result = app
         .ui
@@ -148,12 +163,15 @@ fn scenario(app: &mut FigApp, ui: &mut Ui, cx: &Cx, s: &Scenario) {
         if button(ui, tr("Run")) {
             run(app, Some(&s.id));
         }
-        if !s.steps.is_empty() && button(ui, if open { tr("Hide the steps") } else { tr("Show the steps") }) {
+        if button(ui, if open { tr("Hide the steps") } else { tr("Show the steps") }) {
             if open {
                 app.ui.context.unfolded.remove(&s.id);
             } else {
                 app.ui.context.unfolded.insert(s.id.clone());
             }
+        }
+        if button(ui, tr("Edit")) {
+            steps::open_scenario(app, cx, Some(s));
         }
         if button(ui, tr("Remove")) {
             act(app, &s.id, "proto.scenario.remove", json!({"id": s.id}));
@@ -164,15 +182,40 @@ fn scenario(app: &mut FigApp, ui: &mut Ui, cx: &Cx, s: &Scenario) {
         ui.add_space(4.0);
         for (i, step) in s.steps.iter().enumerate() {
             let ran = result.as_ref().and_then(|r| r["steps"].as_array()?.get(i));
-            body(ui, &format!("{}. {}", i + 1, step_text(cx, &step.action)));
-            if !step.note.is_empty() {
-                quiet(ui, &step.note);
+            if steps::is_open(app, &s.id, Place::Step(i)) {
+                steps::form(app, ui, cx, s);
+                continue;
             }
+            steps::describe(ui, cx, i, &step.action, &step.expect, &step.note);
             if let Some(ran) = ran {
                 step_result(ui, ran);
                 reach::step(ui, ran);
             }
-            ui.add_space(2.0);
+            if !steps::writing(app, &s.id) {
+                steps::step_buttons(app, ui, s, i);
+            }
+            ui.add_space(6.0);
+        }
+        if steps::is_open(app, &s.id, Place::New) {
+            steps::form(app, ui, cx, s);
+        } else if !steps::writing(app, &s.id) && button(ui, tr("Add a step")) {
+            steps::open(app, s, Place::New);
+        }
+        ui.add_space(6.0);
+        if steps::is_open(app, &s.id, Place::End) {
+            steps::form(app, ui, cx, s);
+        } else {
+            strong(ui, tr("At the end"));
+            let lines = steps::expect_lines(cx, &s.expect);
+            if lines.is_empty() {
+                quiet(ui, tr("Nothing is checked after the last step."));
+            }
+            for line in &lines {
+                quiet(ui, line);
+            }
+            if !steps::writing(app, &s.id) && button(ui, tr("Say what should be true")) {
+                steps::open(app, s, Place::End);
+            }
         }
     }
 }

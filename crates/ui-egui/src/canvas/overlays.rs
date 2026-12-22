@@ -9,8 +9,17 @@ use super::{
 };
 use figcraft_doc::{HConstraint, VConstraint};
 
-/// The layer the Design context panel points out as out of a pointer's reach: hatched through
-/// whatever hides it, with that outlined and the point that was tried ringed.
+/// What the Design context panel points at: the layer a click would choose for a scenario, or one
+/// that is out of a pointer's reach.
+fn pointed_out(app: &FigApp, painter: &egui::Painter, t: &Tokens, doc: &Document) {
+    out_of_reach(app, painter, t, doc);
+    if let Some(id) = crate::panels::design_context::steps::picked_over(app) {
+        draw_outline(app, painter, doc, id, stroke(t.accent, 2.0));
+    }
+}
+
+/// The layer the panel points out as out of a pointer's reach: hatched through whatever hides it,
+/// with that outlined and the point that was tried ringed.
 fn out_of_reach(app: &FigApp, painter: &egui::Painter, t: &Tokens, doc: &Document) {
     let Some(p) = crate::panels::design_context::reach::pointed(app) else { return };
     if let Some(q) = node_quad(app, doc, p.target) {
@@ -74,7 +83,7 @@ pub(super) fn overlays(app: &FigApp, painter: &egui::Painter, t: &Tokens) -> Vec
         draw_outline(app, painter, &doc, h, stroke(outline_colour(&doc, h, accent(painter)), 1.5));
     }
     pick_outline(app, painter, &doc);
-    out_of_reach(app, painter, t, &doc);
+    pointed_out(app, painter, t, &doc);
     // Inside a boolean group (an operand selected or in vector edit mode): every operand's outline,
     // so the shapes making the live result stay visible while one of them changes.
     let editing = ds.vector_edit.as_ref().map(|ve| ve.id);

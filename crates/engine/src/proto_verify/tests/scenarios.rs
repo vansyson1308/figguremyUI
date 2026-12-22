@@ -12,7 +12,7 @@ use crate::proto_sim::tests::{button, ex, frame, idv, navigate, state_variables}
 /// A flow A → B → Done ("Next" on A, "Finish" on B; Done is declared an end state) and a stray
 /// frame "Help" reached from A. Returns the session, the frames (a, b, done, help) and the
 /// buttons (next, finish).
-fn checkout() -> (Session, [NodeId; 4], [NodeId; 2]) {
+pub(super) fn checkout() -> (Session, [NodeId; 4], [NodeId; 2]) {
     let mut s = Session::new();
     let frames = [frame(&mut s, "A", 0.0), frame(&mut s, "B", 400.0), frame(&mut s, "Done", 800.0), frame(&mut s, "Help", 1200.0)];
     let next = button(&mut s, "Next", frames[0], 20.0, navigate(frames[1]));
@@ -25,7 +25,7 @@ fn checkout() -> (Session, [NodeId; 4], [NodeId; 2]) {
 }
 
 /// The scenario "Place an order": click Next, then Finish, ending on Done.
-fn place_an_order(a: NodeId, b: NodeId, done: NodeId, next: NodeId, finish: NodeId) -> Value {
+pub(super) fn place_an_order(a: NodeId, b: NodeId, done: NodeId, next: NodeId, finish: NodeId) -> Value {
     json!({
         "name": "Place an order",
         "purpose": "the primary task can be finished from the start screen",
@@ -364,7 +364,7 @@ fn as_agent(s: &mut Session, cmd: &str, p: Value) -> Value {
 
 /// The error of a command an agent runs that must be refused, alone and as the only step of a
 /// batch the agent runs; the file is left as it was either way.
-fn agent_refused(s: &mut Session, cmd: &str, p: Value) -> String {
+pub(super) fn agent_refused(s: &mut Session, cmd: &str, p: Value) -> String {
     let before = (file(s), s.undo_depth());
     let batch = json!({"commands": [{"command": cmd, "params": p.clone()}]});
     let in_batch = s.execute_as(Some(AGENT), "command.batch", &batch);

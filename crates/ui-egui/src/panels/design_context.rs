@@ -31,6 +31,7 @@ mod flow;
 pub(crate) mod reach;
 mod records;
 mod states;
+pub(crate) mod steps;
 
 /// The narrowest the left sidebar is drawn while it shows the design context: sentences need
 /// more room than layer names.
@@ -178,6 +179,11 @@ pub(crate) enum FormKind {
     /// A required element of the brief: a new one, or the one with this id. 0 what must show;
     /// `checks[0]`: the selected layers are it, `checks[1]`: only on their screens.
     Required(Option<String>),
+    /// A scenario itself, a new one or the one with this id: 0 name, 1 what passing it shows;
+    /// [`Form::node`]: the screen it starts on.
+    Scenario(Option<String>),
+    /// One place of a scenario's walk, held in [`Form::step`]: 0 the step's note.
+    Step(String, steps::Place),
 }
 
 /// A form open in the panel: one at a time, drawn where it belongs.
@@ -186,6 +192,10 @@ pub(crate) struct Form {
     pub text: [String; 6],
     pub pick: [usize; 2],
     pub checks: Vec<(String, bool)>,
+    /// A layer the form is about.
+    pub node: Option<NodeId>,
+    /// The step being written ([`FormKind::Step`]).
+    pub(crate) step: Option<Box<steps::StepDraft>>,
     /// What the engine answered to the last submit, when it refused.
     pub error: Option<String>,
     /// Put the keyboard in the first field on the next frame.
@@ -194,7 +204,7 @@ pub(crate) struct Form {
 
 impl Form {
     pub(crate) fn new(kind: FormKind) -> Form {
-        Form { kind, text: Default::default(), pick: [0, 0], checks: Vec::new(), error: None, focus: true }
+        Form { kind, text: Default::default(), pick: [0, 0], checks: Vec::new(), node: None, step: None, error: None, focus: true }
     }
 
     pub(crate) fn with_text(mut self, slot: usize, value: &str) -> Form {
@@ -243,6 +253,8 @@ pub struct ContextUi {
     pub(crate) unfolded: BTreeSet<String>,
     /// What the canvas points out: a layer a pointer can't reach.
     pub(crate) pointed: Option<reach::Pointed>,
+    /// A layer being chosen on the canvas for the open form or a repair.
+    pub(crate) picking: Option<steps::Picking>,
     /// The entry to point out (a link to it was followed), and whether to scroll to it still.
     pub(crate) highlight: Option<String>,
     pub(crate) scroll_to: bool,
@@ -353,6 +365,7 @@ pub fn open(app: &mut FigApp, section: Option<Section>) {
 pub fn close(app: &mut FigApp) {
     app.ui.context.open = false;
     app.ui.context.form = None;
+    app.ui.context.picking = None;
 }
 
 /// A UI request from `view.designContext {section?, on?}`.
@@ -950,6 +963,7 @@ pub fn inspect(app: &FigApp) -> Value {
         "focusEntry": ui.focus_entry,
         "selected": ui.for_node.as_ref().map(|(node, ran)| json!({"node": node, "refs": ran.result})),
         "scenarioRun": scenario_run,
+        "picking": steps::is_picking(app),
         "pointed": reach::pointed(app).map(|p| json!({"layer": p.target, "cover": p.cover, "point": p.point})),
         "flowCheck": flow,
         "checks": checks,
@@ -976,6 +990,8 @@ fn form_name(kind: &FormKind) -> &'static str {
         FormKind::Choose(..) => "choose",
         FormKind::State(..) => "state",
         FormKind::Required(_) => "required",
+        FormKind::Scenario(_) => "scenario",
+        FormKind::Step(..) => "step",
     }
 }
 

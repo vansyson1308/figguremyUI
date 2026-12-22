@@ -33,6 +33,8 @@ mod scenario;
 pub(crate) use scenario::{Walk, walks};
 mod states;
 pub(crate) use states::not_a_screen;
+mod steps;
+pub use steps::{missing as missing_layers, step_target, value_from_text, variable_names};
 mod stress;
 pub(crate) use stress::{case as stress_case, copy_as as stress_copy};
 
@@ -158,6 +160,46 @@ pub fn specs() -> Vec<CommandSpec> {
             scenario::set
         ),
         spec!(
+            "proto.scenario.step.add",
+            "Add scenario step",
+            concat!(
+                "{id (a scenario id: S1), step (one of the forms ",
+                steps_doc!(),
+                "), index? (where it goes, counted from 0; default: after the last)}  writes one step into a stored scenario; its layers must exist. As every proto.scenario.step command, one undo step, and an AI agent edits only scenarios it wrote itself → {id, index, steps (how many there are now)}"
+            ),
+            true,
+            steps::add
+        ),
+        spec!(
+            "proto.scenario.step.set",
+            "Edit scenario step",
+            "{id, index (counted from 0), action? (what is done, in the forms of a step; without expect or note), expect? (replaces the step's; {} clears it), note? (\"\" clears it)}  only the keys given change → {id, index, step}",
+            true,
+            steps::set
+        ),
+        spec!(
+            "proto.scenario.step.move",
+            "Reorder scenario step",
+            "{id, index, to (where it is to stand, both counted from 0)}  → {id, index}",
+            true,
+            steps::shift
+        ),
+        spec!(
+            "proto.scenario.step.duplicate",
+            "Duplicate scenario step",
+            "{id, index}  puts a copy right after it → {id, index (the copy's), steps}",
+            true,
+            steps::duplicate
+        ),
+        spec!("proto.scenario.step.remove", "Remove scenario step", "{id, index}  → {id, removed, steps}", true, steps::remove),
+        spec!(
+            "proto.scenario.retarget",
+            "Point scenarios at another layer",
+            "{from (a layer id the scenarios name, usually one that is gone: `missing` in proto.scenario.list), to (a layer in the file), id? (only this scenario; default: every one that names it)}  puts `to` in every place `from` stood, in one undo step, or changes nothing. A deleted layer is never replaced by one of the same name on its own: say which layer took its place → {changed: [{id, places}]}",
+            true,
+            steps::retarget
+        ),
+        spec!(
             "proto.scenario.remove",
             "Remove scenario",
             "{id (a scenario id: S1)}  an AI agent removes only scenarios it wrote itself → {removed}",
@@ -167,7 +209,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "proto.scenario.list",
             "List scenarios",
-            "{}  → {scenarios: [{id, name, purpose?, author?, start, steps: [{action: {type…}, expect?, note?}], expect?}]}",
+            "{}  → {scenarios: [{id, name, purpose?, author?, start, steps: [{action: {type…}, expect?, note?}], expect?, missing? ([{at (where the scenario says it), id}]: the layers it names that are gone; proto.scenario.retarget points it at another)}]}",
             false,
             scenario::list
         ),

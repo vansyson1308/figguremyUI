@@ -281,6 +281,15 @@ pub(super) fn input(app: &mut FigApp, ui: &mut Ui, resp: &egui::Response) -> boo
         pan_view(app, &ctx, pos, &mods, middle_down);
         return true;
     }
+    // A layer is being chosen for a scenario: the pointer belongs to that, and to nothing below.
+    if !app.canvas.dragging && crate::panels::design_context::steps::is_picking(app) {
+        if std::mem::take(&mut app.canvas.hovering) {
+            left(app);
+        }
+        let at = app.to_page(pos);
+        crate::panels::design_context::steps::canvas(app, &ctx, resp.hovered(), at);
+        return false;
+    }
     // A handle drag whose button went up ends first, wherever on the canvas the pointer is: over a
     // ruler or a comment pin, which take the pointer below, or over something drawn above the
     // canvas (the colour picker, a card). The handle had the press, so it has the release too.

@@ -39,7 +39,7 @@ fn name(cmd: &str, p: &Value) -> Result<Option<String>> {
     }
 }
 
-fn find<'a>(cmd: &str, doc: &'a Document, id: &str) -> Result<&'a Scenario> {
+pub(super) fn find<'a>(cmd: &str, doc: &'a Document, id: &str) -> Result<&'a Scenario> {
     let known = || doc.design.scenarios.iter().map(|s| s.id.as_str()).collect::<Vec<_>>().join(", ");
     doc.design.scenarios.iter().find(|s| s.id == id).ok_or_else(|| {
         let id = figcraft_format::clip(id, 40);
@@ -56,7 +56,7 @@ fn find<'a>(cmd: &str, doc: &'a Document, id: &str) -> Result<&'a Scenario> {
 
 /// Refuse an AI agent a change to a scenario somebody else wrote: a scenario is what its author
 /// says the prototype must do, and editing or removing it would make its failure go away.
-fn own(cmd: &str, me: Option<&str>, sc: &Scenario, doing: &str) -> Result<()> {
+pub(super) fn own(cmd: &str, me: Option<&str>, sc: &Scenario, doing: &str) -> Result<()> {
     match me {
         Some(me) if sc.author != me => Err(bad(
             cmd,
@@ -82,7 +82,7 @@ pub(super) fn add(s: &mut Session, p: &Value) -> Result<Value> {
         expect: get(p, "expect").map(|v| parse::expect(cmd, v, "expect")).transpose()?.unwrap_or_default(),
     };
     let doc = s.doc()?;
-    parse::validate(cmd, doc, &scenario)?;
+    parse::validate(cmd, doc, &scenario, None)?;
     if doc.design.scenarios.len() >= MAX_ENTRIES {
         return Err(bad(cmd, format!("the file holds {MAX_ENTRIES} scenarios already, the most it keeps")));
     }
@@ -114,7 +114,7 @@ pub(super) fn set(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(v) = get(p, "expect") {
         scenario.expect = parse::expect(cmd, v, "expect")?;
     }
-    parse::validate(cmd, s.doc()?, &scenario)?;
+    parse::validate(cmd, s.doc()?, &scenario, Some(&before))?;
     // Nothing to change is no edit (and no undo step).
     if scenario != before
         && let Some(slot) = Arc::make_mut(&mut s.doc_mut()?.design).scenarios.iter_mut().find(|x| x.id == id)
@@ -133,7 +133,21 @@ pub(super) fn remove(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 pub(super) fn list(s: &mut Session, _: &Value) -> Result<Value> {
-    Ok(json!({"scenarios": s.doc()?.design.scenarios}))
+    let doc = s.doc()?;
+    let scenarios: Vec<Value> = doc
+        .design
+        .scenarios
+        .iter()
+        .map(|sc| {
+            let mut v = json!(sc);
+            let gone = super::steps::missing_json(doc, sc);
+            if let (Some(o), false) = (v.as_object_mut(), gone.is_empty()) {
+                o.insert("missing".into(), json!(gone));
+            }
+            v
+        })
+        .collect();
+    Ok(json!({"scenarios": scenarios}))
 }
 
 fn play(doc: &Document, s: &Scenario, how: Play<'_>) -> Run {

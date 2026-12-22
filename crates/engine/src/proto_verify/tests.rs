@@ -13,6 +13,7 @@ mod flow;
 mod scenarios;
 mod simulate;
 mod states;
+mod steps;
 mod stress;
 
 /// `proto.check` on the current page.

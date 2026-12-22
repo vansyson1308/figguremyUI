@@ -24,7 +24,7 @@ pub fn find_variable<'a>(doc: &'a Document, key: &str) -> Result<&'a Variable, S
 }
 
 /// `Collection/name`, as reports and expectations name a variable.
-pub(super) fn full_name(doc: &Document, v: &Variable) -> String {
+pub(crate) fn full_name(doc: &Document, v: &Variable) -> String {
     match doc.variables.collection_by_id(&v.collection) {
         Some(c) => format!("{}/{}", c.name, v.name),
         None => v.name.clone(),

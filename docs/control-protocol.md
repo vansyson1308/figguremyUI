@@ -311,7 +311,9 @@ the rail, View ▸ Panels ▸ Design context or `view.designContext {section?, o
 (`assumptions`, `decisions`, `proposedDecisions`, `scenarios`, `endStates`, `findings`,
 `openFindings`, `alternatives`), the `form` open in it (`assumption`, `decision`, `finding`,
 `findingAction`, `alternative`, `alternativeMember`, `alternativeSet`, `choose`, `state` (declaring
-or editing a state of a screen), `required` (an element the brief requires), else `null`), what
+or editing a state of a screen), `required` (an element the brief requires), `scenario`,
+`step` (one step of a scenario, or what holds at its end), else `null`), whether the next click on
+the canvas chooses a layer for it (`picking`), what
 the engine last `refused` there (`{about, message}`: the entry or form and the engine's error as
 shown, else `null`), the entry a followed link points out (`highlight`), what refers to the
 selected layer (`selected`: `{node, refs}` with `design.forNode`'s answer), and the results it
