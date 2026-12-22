@@ -604,13 +604,13 @@ fn the_prototype_answers_of_each_example_stay_what_they_were() {
     // purpose, update the digests in the same change (the message gives the new ones).
     let wanted: [(&str, &str, u64, usize); 9] = [
         ("signup-flow", "proto.check", 0x26f4_2fcd_e95f_fa39, 9101),
-        ("signup-flow", "proto.scenario.run", 0x73ad_48c9_3ccc_e7f3, 15289),
+        ("signup-flow", "proto.scenario.run", 0x9188_f4ee_de79_1edd, 15525),
         ("signup-flow", "proto.state.list", 0x8e40_38b0_2faf_4f2b, 1619),
         ("pantry-dashboard", "proto.check", 0x5c23_3b04_c984_7f79, 19011),
-        ("pantry-dashboard", "proto.scenario.run", 0xc6a8_4a56_82d0_a137, 11541),
+        ("pantry-dashboard", "proto.scenario.run", 0xdfad_154a_3dc5_c1dd, 11777),
         ("pantry-dashboard", "proto.state.list", 0x21fd_68d5_6242_7b23, 1628),
         ("bike-repair-booking", "proto.check", 0x2a9e_845f_863b_6cca, 10461),
-        ("bike-repair-booking", "proto.scenario.run", 0xfe7e_3a1f_d012_983a, 15934),
+        ("bike-repair-booking", "proto.scenario.run", 0x675d_0c60_487f_9f78, 16170),
         ("bike-repair-booking", "proto.state.list", 0x4e3e_fd83_116e_e514, 1257),
     ];
     let mut got: Vec<(&str, &str, u64, usize)> = Vec::new();

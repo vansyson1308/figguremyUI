@@ -25,7 +25,8 @@ improvements. Every round was done by someone who did not build what they checke
 
 - **QC-07**: engine refusals and some rule suggestions shown in the panel name command ids; the
   texts are shared with agents, who need the ids.
-- **QC-13**: reduce motion doesn't change prototype transitions (documented).
+- **QC-13**: reduce motion didn't change prototype transitions; since M12.57 the player leaves its
+  animations out while it is on.
 
 The rest of what is known to be missing is ranked in [`gaps.md`](gaps.md#figgure-my-ui-the-forks-own-work).
 

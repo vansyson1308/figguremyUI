@@ -47,6 +47,7 @@ pub fn show(app: &mut FigApp, ui: &mut Ui) {
     if live && let Ok(ds) = app.session.ds() {
         pres.sync(&ds.doc, now);
     }
+    pres.reduce_motion(app.reduce_motion());
     poll_pads(app, &mut pres, &ctx);
     let mut action = None;
     // Typing a reply to a comment keeps the keys from the prototype, and so does the link notice
@@ -409,6 +410,7 @@ pub fn show_pane(app: &mut FigApp, ctx: &egui::Context) {
     let now = ctx.input(|i| i.time);
     let (doc, selected) = (ds.doc.clone(), selected_frame(ds));
     pane.player.sync(&doc, now);
+    pane.player.reduce_motion(app.reduce_motion());
     // Deselecting and coming back to the same frame keeps the preview where it got to.
     if selected.is_some() && selected != pane.selected {
         pane.selected = selected;

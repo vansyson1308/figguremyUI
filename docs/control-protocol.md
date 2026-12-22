@@ -301,7 +301,8 @@ far the view is panned (`pan`, `panRange`), whether a scroll is still coasting (
 active screen's `hotspots` (`[{id, rect: [x0, y0, x1, y1]}]` in window points, bottom-most first),
 whether a click where nothing reacts flashes them (`hotspotHints`) and they are flashing now
 (`hotspotFlash`), and whether the Inspect panel shows (`inspect`) with the layer it shows
-(`inspected`), whether its bars are hidden (`hideUi`), and the link an Open link notice waits to open (`linkNotice`, else `null`) (`null`
+(`inspected`), whether its bars are hidden (`hideUi`), the link an Open link notice waits to open (`linkNotice`, else `null`), and whether it plays without
+animations because reduced motion is on (`reducedMotion`) (`null`
 when nothing plays). `presentOptions` holds the options the next presentation
 starts with (`scale`, `deviceFrame`, `comments`, `hotspotHints`, `inspect`, `hideUi`).
 `designContext` is the Design context panel as the person sees it (the left sidebar, opened from

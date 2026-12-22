@@ -67,7 +67,7 @@ impl Presenter {
     /// viewer asking for anything ([`Presenter::urls`], #1096).
     fn fire_from(&mut self, node: NodeId, k: usize, rect: Option<Rect>, now: f64, live: bool) -> bool {
         let Some(it) = self.doc.as_ref().and_then(|d| d.node(node)).and_then(|n| n.interactions.get(k)).cloned() else { return false };
-        let dur = it.easing.seconds(it.duration_ms);
+        let dur = self.lasts(it.easing.seconds(it.duration_ms));
         let temp = match it.trigger {
             Trigger::OnHover => Some(false),
             Trigger::OnPress => Some(true),

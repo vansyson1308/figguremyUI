@@ -349,6 +349,8 @@ pub struct Presenter {
     pads_held: u32,
     /// Clicks on widgets' clickable parts (widget, target), for [`Presenter::click_widgets`].
     widget_clicks: Vec<(NodeId, String)>,
+    /// Reduced motion: every animation is over as it starts ([`Presenter::reduce_motion`]).
+    still: bool,
 }
 
 impl Presenter {
@@ -406,7 +408,31 @@ impl Presenter {
             uses_pads: false,
             pads_held: 0,
             widget_clicks: Vec::new(),
+            still: false,
         }
+    }
+
+    /// Whether the person asks for reduced motion (the preference, or their system): then screens
+    /// change, overlays open and close and a "scroll to" arrives without an animation, and what
+    /// was still playing is over. What the prototype does stays the same, and so does the file,
+    /// which keeps the animations it was designed with.
+    pub fn reduce_motion(&mut self, on: bool) {
+        if on && !self.still {
+            self.anim = None;
+            self.closing.clear();
+            for o in &mut self.overlays {
+                o.dur = 0.0;
+            }
+            if let Some(sa) = self.scroll_anim.as_mut() {
+                sa.dur = 0.0;
+            }
+        }
+        self.still = on;
+    }
+
+    /// How long an animation of `dur` seconds plays for this viewer.
+    fn lasts(&self, dur: f64) -> f64 {
+        if self.still { 0.0 } else { dur }
     }
 
     /// Stop scrolling motion (a fling, the wheel's coast, a drag).
@@ -466,6 +492,9 @@ mod press_click_tests;
 
 #[cfg(test)]
 mod sim_parity_tests;
+
+#[cfg(test)]
+mod walk_parity_tests;
 
 #[cfg(test)]
 mod hit_parity_tests;

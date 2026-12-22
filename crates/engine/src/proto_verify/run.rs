@@ -181,7 +181,7 @@ pub const NOT_MODELLED: [&str; 8] = [
 /// same input, one per parity case in the app's simulator-player tests (the key is that case's
 /// name without its `difference_` prefix). Said in every simulated result, beside
 /// [`NOT_MODELLED`], so a result that depends on one isn't read as what the player does.
-pub const KNOWN_DIFFERENCES: [(&str, &str); 5] = [
+pub const KNOWN_DIFFERENCES: [(&str, &str); 6] = [
     (
         "a_mouse_down_that_does_something_takes_the_press_in_the_player",
         "a press on a layer with a Mouse down interaction that does something: the player runs Mouse down and then skips While pressing; the simulator's press step runs While pressing only",
@@ -201,6 +201,10 @@ pub const KNOWN_DIFFERENCES: [(&str, &str); 5] = [
     (
         "restart_forgets_the_sections_which_only_a_new_simulator_does",
         "restarting: the player's restart (R) forgets which frame each section showed last; a simulator run that goes on remembers it, and only a new run starts afresh",
+    ),
+    (
+        "a_layer_that_comes_up_under_a_resting_pointer_reacts",
+        "a screen or overlay that comes up with a hover, mouse-enter or while-hovering layer, or a variant that reacts to hovering, where the pointer already rests: the player fires it at once, the simulator only when a step hovers that layer",
     ),
 ];
 

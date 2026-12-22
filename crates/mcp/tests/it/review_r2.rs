@@ -262,7 +262,7 @@ fn capabilities_come_from_what_the_build_has() {
 fn the_simulators_known_differences_are_said_wherever_it_is_used() {
     let known = figcraft_engine::proto_verify::KNOWN_DIFFERENCES;
     // One per parity case of the app's simulator-player tests (`difference_<key>`).
-    assert_eq!(known.len(), 5);
+    assert_eq!(known.len(), 6);
     let mut keys: Vec<&str> = known.iter().map(|(k, _)| *k).collect();
     keys.sort_unstable();
     keys.dedup();

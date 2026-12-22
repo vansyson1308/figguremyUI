@@ -233,7 +233,17 @@ fn top_bar(p: &mut Presenter, ui: &mut Ui, bar: Rect, now: f64, chrome: Chrome) 
         left.text(pos2(lx, bar.center().y), Align2::LEFT_CENTER, "/", regular(11.5), dim);
         lx += 14.0;
     }
-    left.text(pos2(lx, bar.center().y), Align2::LEFT_CENTER, name, regular(11.5), text);
+    let named = left.text(pos2(lx, bar.center().y), Align2::LEFT_CENTER, name, regular(11.5), text);
+    // What plays without its animations says so: else a designed one looks forgotten.
+    if p.still {
+        let said = tr("Animations are off");
+        let galley = left.layout_no_wrap(said.to_string(), regular(11.5), dim);
+        let at = Rect::from_min_size(pos2(named.max.x + 14.0, bar.center().y - galley.size().y / 2.0), galley.size());
+        let resp = ui.interact(at.intersect(left.clip_rect()), ui.scope_id().with("pstill"), Sense::hover());
+        resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Label, true, said));
+        resp.tip(tr("Reduced motion is on, in Preferences or in your system: screens change at once. The file keeps its animations."));
+        left.galley(at.min, galley, dim);
+    }
     action
 }
 

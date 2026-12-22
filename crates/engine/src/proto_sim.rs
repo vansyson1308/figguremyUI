@@ -34,7 +34,9 @@
 //! - **A drag has no direction.** "On drag" fires whatever way the animation goes.
 //! - **Time is not measured.** [`StepAction::Wait`] lets every pending "after delay" of what shows
 //!   fire, the shortest first, and follows the chain they set off; the delay of a mouse enter,
-//!   leave, down or up trigger is not waited out.
+//!   leave, down or up trigger is not waited out. A delay of a screen that an overlay covers goes
+//!   on counting in the player and fires as the overlay closes if its time is over by then; here
+//!   the next wait after the overlay closed fires it.
 //! - **Scrolling, devices and responsive layout are not modelled.** "Scroll to" and "open link"
 //!   change no state and are only reported; frames keep the size they have in the file.
 //! - **The player's own keys** (R to restart, the arrows stepping through frames) are not part of
@@ -66,6 +68,11 @@
 //! - **Restart.** The player's restart forgets which frame each section showed last and starts
 //!   from the file as the editor has it. There is no step for it: a run that needs a fresh start
 //!   is a new [`Sim`]. `difference_restart_forgets_the_sections_which_only_a_new_simulator_does`
+//! - **A pointer that rests.** After a click the player's pointer is still where it was. When what
+//!   comes up has a layer there that reacts to being hovered or entered, the player fires it at
+//!   once. Here no step has put the pointer there, so nothing happens until one does
+//!   (`present/walk_parity_tests.rs`).
+//!   `difference_a_layer_that_comes_up_under_a_resting_pointer_reacts`
 //!
 //! A "change to" settles as the player's does: variable bindings are applied again, so an instance
 //! whose variant property is bound to a string variable (`componentProperties/<prop>`) is put

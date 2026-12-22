@@ -5,7 +5,7 @@ impl Presenter {
     /// Close the top overlay; it animates out with its opening transition reversed.
     pub(super) fn close_overlay(&mut self, now: f64) -> bool {
         let Some(o) = self.overlays.pop() else { return false };
-        if !matches!(o.transition, Transition::Instant) && o.dur > 0.0 {
+        if !matches!(o.transition, Transition::Instant) && self.lasts(o.dur) > 0.0 {
             // An overlay closed mid-opening reverses from where it got to.
             let shown = ((now - o.opened) / o.dur).clamp(0.0, 1.0);
             self.closing.push((now - (1.0 - shown) * o.dur, o));
@@ -157,6 +157,7 @@ impl Presenter {
             "zoom": self.zoom,
             "flinging": self.fling.is_some(),
             "gamepad": self.uses_pads,
+            "reducedMotion": self.still,
             "linkNotice": self.link_notice.as_ref().map(|(url, ..)| url),
         })
     }
@@ -173,6 +174,8 @@ impl Presenter {
 
     /// Start a transition from the state as it is now; call before changing the state.
     pub(super) fn begin(&mut self, transition: Transition, dur: f64, easing: Easing, now: f64) {
+        // (Going back plays what a screen came with: it may have come before motion was reduced.)
+        let dur = self.lasts(dur);
         let Some(from_doc) = self.display() else { return };
         let from_tex = self.textures.get(&self.current).cloned();
         self.anim = if matches!(transition, Transition::Instant) || dur <= 0.0 {

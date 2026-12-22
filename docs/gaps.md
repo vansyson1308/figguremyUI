@@ -50,13 +50,13 @@ limits a person and an agent designing and verifying a prototype together. Hours
 | # | Gap | Kind | Hours |
 |---|---|---|---|
 | F1 | Performance: reopening a file with its design context is 11–18% slower than without one on two examples (PF6, the context's JSON); three sub-millisecond PF1 p95 figures not shown within 10% though their instruction counts aren't higher; `proto.check`'s p95 is set by the first call in a process (font loading). Details in [`benchmarks.md`](benchmarks.md) | Performance | 4–10 |
-| F2 | Two prototype engines: the app's player and the headless simulator are separate, held together by parity tests with five documented differences (no animation timing, drag direction or responsive resizing in the simulator). Which layer a pointer reaches, scrolling and the device's screen included, is one set of rules since M12.52 (`proto.hitTest`); a real pointer run of a scenario in the player, from a command, is still missing | Verification | 12–26 |
+| F2 | Two prototype engines: the app's player and the headless simulator are separate, held together by parity tests with six documented differences (no animation timing, drag direction or responsive resizing in the simulator). Which layer a pointer reaches, scrolling and the device's screen included, is one set of rules since M12.52 (`proto.hitTest`); a real pointer run of a scenario in the player, from a command, is still missing | Verification | 12–26 |
 | F3 | Not run on macOS or Windows; Codex and Claude Desktop setups not tried (Claude Code was); no screen-reader pass over the Design context panel | Platforms | 6–12 + people |
 | F4 | No releases: the release workflows still carry upstream's names and need a separate CI pull request and signing secrets ([`migration.md`](migration.md#release-workflow-follow-up)); install is from source | Distribution | 2–4 + owner |
 | F5 | Live sessions sync the design context as one value: two people editing it at once lose one side; per-entry sync is backlog | Collaboration | 6–12 |
 | F7 | Book-derived decisions only partly built (10 rows of the traceability): no usefulness/polish lane, assumption states without provenance, the brief keeps no earlier texts, scenarios have no who/situation fields, no hand-over summary command | Feature | 13–27 |
 | F8 | Rule and simulator messages are English only (the panel around them is translated; Vietnamese reviewed by the team, not a native review) | Localization | 4–8 |
-| F10 | Engine refusals and some rule suggestions shown in the panel name command ids (QC-07, kept: agents need them); reduce motion doesn't change prototype transitions (QC-13, documented) | UI/UX | 2–4 |
+| F10 | Engine refusals and some rule suggestions shown in the panel name command ids (QC-07, kept: agents need them) | UI/UX | 1–3 |
 
 ## Entries
 
@@ -614,6 +614,7 @@ limits a person and an agent designing and verifying a prototype together. Hours
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-22 | minor | F2 and F10 (M12.57): the player and the simulator are compared on walks made from a seed, not only on written cases, which found a sixth difference (a layer that reacts to hovering, coming up under a resting pointer); the player leaves animations out when reduced motion is on; F10 2–4 h → 1–3 h |
 | 2026-12-22 | minor | F6 closed (M12.56): scenarios are written in the Design context panel, step by step, with layers chosen on the canvas or from the selection, and a deleted layer is reported and replaced only by a person's or agent's choice; the row is gone |
 | 2026-12-22 | minor | F9 closed (M12.55): the dashboard example holds at 360, 768, 1024 and 1440 px with 200% text too, after its header and rows were redrawn; the row is gone |
 | 2026-12-22 | minor | F7: an alternative says the one thing it changes, and the comparison says what each changed, kept and left out (M12.54); 15–30 h → 13–27 h |

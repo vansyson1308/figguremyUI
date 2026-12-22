@@ -1902,7 +1902,8 @@ itself, with `simulated: true` and `notModelled`, and the description of `simula
 lists the same in the same words:
 
 - animation and timing (transitions, easing, how long a delay is): a `wait` step fires every
-  pending after-delay interaction at once;
+  pending after-delay interaction of what shows at once. A delay of a screen under an open overlay
+  goes on counting in the player and may fire as the overlay closes; here the next `wait` fires it;
 - scroll position (scroll-to changes nothing; a layer scrolled or clipped out of view still takes
   a gesture);
 - drag direction: an on-drag interaction fires whichever way the animation goes;
@@ -1937,7 +1938,9 @@ simulator-player tests):
 - an after-delay interaction while the pointer rests on a hovered layer: the player fires it with
   the hover still showing, the simulator's wait step ends the hover first;
 - restarting: the player's restart forgets which frame each section showed last, which in the
-  simulator only a new run does.
+  simulator only a new run does;
+- a screen or overlay that comes up with a hover, mouse-enter or while-hovering layer, or a variant
+  that reacts to hovering, where the pointer already rests: the player fires it at once, the simulator only when a step hovers it.
 
 <a id="what-a-pointer-reaches"></a>**What a pointer reaches.** A step names its layer, so it passes even when something lies over that
 layer. `hitTest: true` (on `simulate_prototype`, `run_scenarios` and their commands) asks a second
