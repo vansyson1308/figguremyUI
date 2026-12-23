@@ -20,7 +20,9 @@ mod checks;
 mod compare;
 mod context;
 mod duplicates;
+mod evidence;
 mod findings;
+mod handover;
 mod impact;
 mod input;
 mod reproduce;
@@ -46,5 +48,7 @@ pub fn specs() -> Vec<CommandSpec> {
     all.extend(reuse::specs());
     all.extend(waiting::specs());
     all.extend(reproduce::specs());
+    all.extend(evidence::specs());
+    all.extend(handover::specs());
     all
 }

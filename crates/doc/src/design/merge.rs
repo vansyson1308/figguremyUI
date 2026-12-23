@@ -36,7 +36,7 @@ struct List {
 
 const STANDING: &[&str] = &["status", "acceptedBy", "briefRevision"];
 
-const LISTS: [List; 7] = [
+const LISTS: [List; 9] = [
     List { key: "assumptions", identity: &["id"], together: &["status", "evidence"], accepts: false },
     List { key: "decisions", identity: &["id"], together: STANDING, accepts: true },
     List { key: "scenarios", identity: &["id"], together: &[], accepts: false },
@@ -44,6 +44,9 @@ const LISTS: [List; 7] = [
     List { key: "states", identity: &["frame", "kind", "name"], together: STANDING, accepts: true },
     List { key: "findings", identity: &["id"], together: &["status", "resolution", "verifiedBy", "verification", "recheck"], accepts: false },
     List { key: "alternatives", identity: &["id"], together: &["chosen", "decision", "proposal"], accepts: false },
+    // What was seen, when and about what it was: one statement.
+    List { key: "evidence", identity: &["id"], together: &["nodes", "passed", "result", "at", "basis", "recordedBy"], accepts: false },
+    List { key: "handovers", identity: &["id"], together: &["at", "screens"], accepts: false },
 ];
 const REQUIRED: List = List { key: "required", identity: &["id"], together: STANDING, accepts: true };
 const MEMBERS: List = List { key: "members", identity: &["node"], together: &[], accepts: false };
@@ -123,6 +126,8 @@ pub fn unrelated(theirs: &DesignContext, mine: &DesignContext) -> Result<Merged,
     base.alternatives.retain(|x| m.alternatives.iter().any(|y| x.id == y.id));
     base.end_states.retain(|x| m.end_states.iter().any(|y| x.node == y.node));
     base.states.retain(|x| m.states.iter().any(|y| y.is(x.frame, x.kind, &x.name)));
+    base.evidence.retain(|x| m.evidence.iter().any(|y| x.id == y.id));
+    base.handovers.retain(|x| m.handovers.iter().any(|y| x.id == y.id));
     base.brief.required.retain(|x| m.brief.required.iter().any(|y| x.id == y.id));
     base.brief_revision = base.brief_revision.min(mine.brief_revision);
     if base == *theirs && *mine != *theirs {

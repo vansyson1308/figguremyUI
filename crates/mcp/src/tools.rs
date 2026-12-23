@@ -129,8 +129,14 @@ fn tool(name: &str, title: &str, desc: &str, schema: Value, read_only: bool) -> 
 }
 
 /// The views of `design_context`: each with the command that answers it.
-const CONTEXT_VIEWS: [(&str, &str); 4] =
-    [("waiting", "design.waiting"), ("reusable", "design.reusable"), ("changes", "doc.changes"), ("states", "proto.state.list")];
+const CONTEXT_VIEWS: [(&str, &str); 6] = [
+    ("waiting", "design.waiting"),
+    ("reusable", "design.reusable"),
+    ("changes", "doc.changes"),
+    ("states", "proto.state.list"),
+    ("evidence", "design.evidence.list"),
+    ("handover", "design.handover.get"),
+];
 
 /// Tool names, in `tools/list` order.
 pub const TOOL_NAMES: &[&str] = &[
@@ -419,14 +425,17 @@ fn tools() -> Vec<Value> {
             "Why the working document is the way it is, as JSON (engine `design.get`). `brief`: who it is for, who asks for it, what they need to get done, where, within which limits and how success would be noticed; every field is optional and none is ever final. `stage`: exploring | converging | ready, which decides the check rules that run. `assumptions`: what the design takes to be true without knowing; each stays `untested` until a person records evidence. `decisions`: a choice and its reasons; `proposed` when an agent recorded it, `accepted` only by a person. `scenarios`: stored walks through the prototype with what must hold along the way, each with its author (run them with run_scenarios). `endStates`: frames where a flow may end on purpose; one an agent declared is `proposed` and counts only once a person accepts it. `findings`: problems on record; kind `check` was measured by a rule and is settled by running the rule again, `judgement` is somebody's opinion and `feedback` is what a person said, and those two are settled only by a person; `source` says whose it is and `recordedBy` who wrote it down when that is somebody else. `alternatives`: sets of variants kept beside their source, their constraints stated first; a person chooses, and an agent's choice is a proposal. The brief's `required`: what the design must show (consent, permissions, prices, legal text), each with the screens it must be on and the layers that are it; context.requiredMissing looks for them. `states`: the states screens are declared to have where time passes (firstUse, empty, loading, error, returning, success, other), each with what shows it (`shownBy`); run_command proto.state.list says which are designed and reachable and which scenarios show them. `missingLinks`: records that point at layers which no longer exist. Read it before designing and before reporting. Change it with run_command: design.brief.set, design.required.add, design.required.set, design.stage.set, design.assumption.add, design.decision.add, design.finding.add, design.finding.address, design.finding.recheck, design.alternative.create, design.alternative.update, design.alternative.compare, proto.scenario.add, proto.scenario.set, proto.endState.set, proto.state.set (list_commands {filter: \"design.\"} and {filter: \"proto.\"} give the parameters). What an agent records is a proposal: the engine refuses an agent that accepts its own decision, end state, declared state, required element or choice, marks an assumption supported or refuted, accepts, verifies or removes what a person must settle, or changes what a person wrote or settled (a person's scenario, an assumption a person gave evidence for, a finding a person accepted or verified). On a big file ask for a part with `view` instead of all of it.",
             obj(
                 json!({
-                    "view": {"type": "string", "enum": CONTEXT_VIEWS.iter().map(|(v, _)| *v).collect::<Vec<_>>(), "description": "One question, answered short, in pages: waiting (what only a person can settle: proposals, untested assumptions, open opinions; engine design.waiting) | reusable (the components, styles and variables here and how much each is used: look before making another; design.reusable) | changes (which layers and properties changed since revision `since`, by whom, with the values before and after; doc.changes) | states (which declared states of the screens are designed, reachable and shown by a scenario; proto.state.list). Default: the whole context"},
+                    "view": {"type": "string", "enum": CONTEXT_VIEWS.iter().map(|(v, _)| *v).collect::<Vec<_>>(), "description": "One question, answered short, in pages: waiting (what only a person can settle: proposals, untested assumptions, open opinions; engine design.waiting) | reusable (the components, styles and variables here and how much each is used: look before making another; design.reusable) | changes (which layers and properties changed since revision `since`, by whom, with the values before and after; doc.changes) | states (which declared states of the screens are designed, reachable and shown by a scenario; proto.state.list) | evidence (what is known about the design: simulated, seen in a picture, played, or a person watched, each `stale` once what it is about has changed; design.evidence.list) | handover (the design for whoever builds it: screens, states, components, tokens, what is only in the prototype, what is open; design.handover.get). Default: the whole context"},
                     "since": int("With view changes: the revision you last saw (every result names one)"),
                     "frame": id_schema("With view states: only this screen's"),
                     "missing": boolean("With view states: only those still to do (default false)"),
                     "others": boolean("With view changes: leave out layers only you changed (default false)"),
                     "kind": string("With view waiting: choice | decision | required | state | endState | assumption | review. With view reusable: component | style | variable"),
                     "query": string("With view reusable: part of a name"),
-                    "limit": int("With `view`: entries in one answer (at most 200)"),
+                    "stale": boolean("With view evidence: true for what no longer holds, false for what does (default: both)"),
+                    "sections": {"type": "array", "items": {"type": "string"}, "description": "With view handover: only these: task, entryPoints, screens, components, tokens, prototypeOnly, scenarios, evidence, checks, open, limits, history"},
+                    "format": string("With view handover: json (default) or markdown (a document to read)"),
+                    "limit": int("With `view`: entries in one answer (at most 200; screens, with view handover, at most 100)"),
                     "offset": int("With `view`: entries to skip (`nextOffset` of the answer before)"),
                 }),
                 &[],
@@ -2054,6 +2063,8 @@ fn design_context(b: &mut dyn Backend, a: &Map<String, Value>) -> Outcome {
         "waiting" => &["kind", "limit", "offset"],
         "reusable" => &["kind", "query", "limit", "offset"],
         "states" => &["frame", "missing"],
+        "evidence" => &["stale"],
+        "handover" => &["sections", "limit", "offset", "format"],
         _ => &["since", "others", "limit", "offset"],
     };
     if let Some(k) = a.iter().filter(|(k, v)| *k != "view" && !v.is_null()).map(|(k, _)| k).find(|k| !takes.contains(&k.as_str())) {

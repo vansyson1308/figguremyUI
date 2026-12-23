@@ -53,7 +53,7 @@ limits a person and an agent designing and verifying a prototype together. Hours
 | F2 | Two prototype engines: the app's player and the headless simulator are separate, held together by parity tests with six documented differences (no animation timing, drag direction or responsive resizing in the simulator). Which layer a pointer reaches, scrolling and the device's screen included, is one set of rules since M12.52 (`proto.hitTest`); a real pointer run of a scenario in the player, from a command, is still missing | Verification | 12–26 |
 | F3 | Not run on macOS or Windows; Codex and Claude Desktop setups not tried (Claude Code was); no screen-reader pass over the Design context panel | Platforms | 6–12 + people |
 | F4 | No releases: the release workflows still carry upstream's names and need a separate CI pull request and signing secrets ([`migration.md`](migration.md#release-workflow-follow-up)); install is from source | Distribution | 2–4 + owner |
-| F7 | Book-derived decisions only partly built (10 rows of the traceability): no usefulness/polish lane, assumption states without provenance, the brief keeps no earlier texts, scenarios have no who/situation fields, no hand-over summary command | Feature | 13–27 |
+| F7 | Book-derived decisions only partly built (10 rows of the traceability): no usefulness/polish lane, assumption states without provenance, the brief keeps no earlier texts, scenarios have no who/situation fields | Feature | 11–23 |
 | F8 | What the simulator says step by step is English only; what the rules find is said in plain Vietnamese and English in the panel since M12.58, in the other 19 languages in English (Vietnamese written by the team, not a native review) | Localization | 2–5 |
 | F10 | Engine refusals and some rule suggestions shown in the panel name command ids (QC-07, kept: agents need them) | UI/UX | 1–3 |
 
@@ -613,6 +613,7 @@ limits a person and an agent designing and verifying a prototype together. Hours
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-22 | minor | F7 (M12.62): the hand-over summary is built (`design.handover.get`), with evidence that keeps its kind and goes out of date; 13–27 h → 11–23 h |
 | 2026-12-23 | patch | M12.61: short answers for agents (`design.reusable`, `design.waiting`, `proto.reach`, `design.finding.reproduce`, `get_guide`). Never had a row; no hours change |
 | 2026-12-23 | patch | M12.60: agents and people in one file: a refused stale change names the layers and properties changed since, `doc.changes` gives their values, locked layers are refused to agents. Never had a row; no hours change |
 | 2026-12-22 | minor | F5 closed (M12.59): the design context is merged by entry and field in a live session, undo in it keeps what others wrote, and ids made at once stay apart; the row is gone |

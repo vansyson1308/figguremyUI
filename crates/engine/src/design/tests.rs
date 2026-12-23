@@ -7,6 +7,7 @@ mod checks;
 mod context;
 mod duplicates;
 mod findings;
+mod handover;
 mod impact;
 mod required;
 
@@ -109,7 +110,7 @@ fn strings(v: &Value) -> Vec<String> {
 }
 
 /// Every `design.*` command with whether it is an undo step: reading and checking never are.
-const COMMANDS: [(&str, bool); 39] = [
+const COMMANDS: [(&str, bool); 45] = [
     ("design.get", false),
     ("design.forNode", false),
     ("design.brief.set", true),
@@ -149,6 +150,12 @@ const COMMANDS: [(&str, bool); 39] = [
     ("design.reusable", false),
     ("design.waiting", false),
     ("design.finding.reproduce", false),
+    ("design.evidence.simulate", true),
+    ("design.evidence.add", true),
+    ("design.evidence.list", false),
+    ("design.evidence.remove", true),
+    ("design.handover.get", false),
+    ("design.handover.keep", true),
 ];
 
 #[test]

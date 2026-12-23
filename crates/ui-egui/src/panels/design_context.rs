@@ -28,6 +28,7 @@ mod alternatives;
 mod brief;
 mod findings;
 mod flow;
+mod handover;
 pub(crate) mod plain;
 pub(crate) mod reach;
 mod records;
@@ -49,10 +50,12 @@ pub enum Section {
     Flow,
     Findings,
     Alternatives,
+    Handover,
 }
 
 impl Section {
-    pub const ALL: [Section; 6] = [Section::Brief, Section::Assumptions, Section::Decisions, Section::Flow, Section::Findings, Section::Alternatives];
+    pub const ALL: [Section; 7] =
+        [Section::Brief, Section::Assumptions, Section::Decisions, Section::Flow, Section::Findings, Section::Alternatives, Section::Handover];
 
     /// Its name in commands (`view.designContext {section}`) and `ui.inspect`.
     pub fn id(self) -> &'static str {
@@ -63,6 +66,7 @@ impl Section {
             Section::Flow => "flow",
             Section::Findings => "findings",
             Section::Alternatives => "alternatives",
+            Section::Handover => "handover",
         }
     }
 
@@ -78,6 +82,7 @@ impl Section {
             Section::Flow => tr("Scenarios and flow"),
             Section::Findings => tr("Findings"),
             Section::Alternatives => tr("Alternatives"),
+            Section::Handover => tr("Hand-off"),
         }
     }
 
@@ -90,6 +95,7 @@ impl Section {
             Section::Flow => Some(c.scenarios.len()),
             Section::Findings => Some(c.findings.len()),
             Section::Alternatives => Some(c.alternatives.len()),
+            Section::Handover => Some(c.evidence.len()),
         }
     }
 }
@@ -130,6 +136,8 @@ pub(crate) struct Results {
     pub compare: Option<(String, Ran)>,
     /// What `proto.state.list` says about the declared states (asked when the file changed).
     pub states: Option<Ran>,
+    /// What `design.evidence.list` and `design.handover.get` say (asked when the file changed).
+    pub handover: Option<Ran>,
     /// The layers of required elements the file hides and declared states show, by element, and
     /// the document they were worked out for: worked out again only when the file changes, not
     /// on every frame.
@@ -196,6 +204,11 @@ pub(crate) enum FormKind {
     Scenario(Option<String>),
     /// One place of a scenario's walk, held in [`Form::step`]: 0 the step's note.
     Step(String, steps::Place),
+    /// What somebody saw: 0 what they wanted to know, 1 what happened, 2 who saw it; pick 0 how it
+    /// was seen, pick 1 whether it was so. It is about the selected layers.
+    Evidence,
+    /// A version handed over: 0 its note.
+    Version,
 }
 
 /// A form open in the panel: one at a time, drawn where it belongs.
@@ -419,6 +432,7 @@ pub(crate) fn go_to_entry(app: &mut FigApp, id: &str) {
         Some('F') => Section::Findings,
         Some('V') => Section::Alternatives,
         Some('R') => Section::Brief,
+        Some('E' | 'H') => Section::Handover,
         _ => return,
     };
     let ui = &mut app.ui.context;
@@ -808,6 +822,7 @@ pub fn panel(app: &mut FigApp, ui: &mut Ui) {
             Section::Flow => flow::show(app, ui, &cx),
             Section::Findings => findings::show(app, ui, &cx),
             Section::Alternatives => alternatives::show(app, ui, &cx),
+            Section::Handover => handover::show(app, ui, &cx),
         }
         ui.add_space(24.0);
         // Tab moved the keyboard to a control scrolled out of sight: bring it into view.
@@ -925,6 +940,8 @@ pub fn inspect(app: &FigApp) -> Value {
             "findings": c.findings.len(),
             "openFindings": c.findings.iter().filter(|f| f.status == FindingStatus::Open).count(),
             "alternatives": c.alternatives.len(),
+            "evidence": c.evidence.len(),
+            "handovers": c.handovers.len(),
             // Sets with a choice an AI agent proposed (its decision is among `proposedDecisions`).
             "proposedChoices": c.alternatives.iter().filter(|v| v.proposal.is_some()).count(),
             // What waits for a person to accept: the proposed decisions and end states.
@@ -1006,6 +1023,8 @@ fn form_name(kind: &FormKind) -> &'static str {
         FormKind::Required(_) => "required",
         FormKind::Scenario(_) => "scenario",
         FormKind::Step(..) => "step",
+        FormKind::Evidence => "evidence",
+        FormKind::Version => "version",
     }
 }
 

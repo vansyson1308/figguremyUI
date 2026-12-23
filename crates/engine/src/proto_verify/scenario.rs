@@ -185,6 +185,37 @@ pub(crate) fn walks(doc: &Document) -> Vec<Walk> {
         .collect()
 }
 
+/// What a run of one scenario gave, for a record of it.
+pub(crate) struct Played {
+    pub passed: bool,
+    /// What went wrong, else how far it went and what a pointer reaches on the way.
+    pub says: String,
+    /// The screens and overlays it showed, each once.
+    pub shown: Vec<NodeId>,
+}
+
+/// Scenario `sc` run headless as `proto.scenario.run` runs it, each step looked at as a pointer
+/// would make it.
+pub(crate) fn played(doc: &Document, sc: &Scenario) -> Played {
+    let look = Look::default();
+    let r = play(doc, sc, Play { look: Some((&look, Detail::Quick)), ..Play::PLAIN });
+    let mut shown = Vec::new();
+    for id in r.shown(sc.start) {
+        if doc.contains(id) && !shown.contains(&id) {
+            shown.push(id);
+        }
+    }
+    let blocked = super::hit::totals([&r])["contradicted"].as_u64().unwrap_or(0);
+    let mut says = match r.passed {
+        true => format!("{} steps, {} screens", r.steps.len(), r.screens(sc.start).len()),
+        false => figcraft_format::clip(&r.first_failures().join("; "), 1000),
+    };
+    if blocked > 0 {
+        says.push_str(&format!("; {blocked} of its steps can't be made with a pointer: something is in the way"));
+    }
+    Played { passed: r.passed, says, shown }
+}
+
 pub(super) fn run_stored(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "proto.scenario.run";
     let doc = s.doc()?;

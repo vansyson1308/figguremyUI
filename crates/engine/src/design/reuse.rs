@@ -65,7 +65,7 @@ fn props(doc: &Document, n: &Node) -> (BTreeMap<String, Vec<String>>, Vec<String
     (variants, others)
 }
 
-fn components(doc: &Document) -> Vec<(usize, Value)> {
+pub(super) fn components(doc: &Document) -> Vec<(usize, Value)> {
     let mut uses: BTreeMap<NodeId, usize> = BTreeMap::new();
     for n in doc.nodes() {
         if let NodeKind::Instance { component, .. } = n.kind {
@@ -98,7 +98,7 @@ fn components(doc: &Document) -> Vec<(usize, Value)> {
         .collect()
 }
 
-fn styles(doc: &Document) -> Vec<(usize, Value)> {
+pub(super) fn styles(doc: &Document) -> Vec<(usize, Value)> {
     let mut uses: BTreeMap<&str, usize> = BTreeMap::new();
     for n in doc.nodes() {
         let s = &n.styles;
@@ -115,7 +115,7 @@ fn styles(doc: &Document) -> Vec<(usize, Value)> {
         .collect()
 }
 
-fn variables(doc: &Document) -> Vec<(usize, Value)> {
+pub(super) fn variables(doc: &Document) -> Vec<(usize, Value)> {
     let mut uses: BTreeMap<&str, usize> = BTreeMap::new();
     let bound = doc.nodes().flat_map(|n| n.bound.values()).chain(doc.styles.iter().flat_map(|s| s.bound.values()));
     for id in bound {

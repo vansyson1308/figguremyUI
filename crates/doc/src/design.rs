@@ -22,7 +22,10 @@ use serde_json::Value;
 
 use crate::NodeId;
 
+mod handover;
 pub mod merge;
+
+pub use handover::{Evidence, EvidenceKind, Handover, ScreenMark};
 
 /// The longest text one field holds (chars); longer input is refused by the commands.
 pub const MAX_TEXT: usize = 4000;
@@ -61,7 +64,13 @@ pub struct DesignContext {
     pub findings: Vec<Finding>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub alternatives: Vec<AlternativeSet>,
-    /// The last number given out per id prefix (`A`, `D`, `S`, `F`, `V`, `R`): ids are never reused, so
+    /// What is known about the design, and how it became known.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub evidence: Vec<Evidence>,
+    /// The versions that were handed over, oldest first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub handovers: Vec<Handover>,
+    /// The last number given out per id prefix (`A`, `D`, `S`, `F`, `V`, `R`, `E`, `H`): ids are never reused, so
     /// a reference to a removed entry can't come to mean another one.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub counters: BTreeMap<String, u64>,
@@ -136,6 +145,9 @@ impl DesignContext {
         for v in &self.alternatives {
             out.push((v.source, format!("{} source", v.id)));
             out.extend(v.members.iter().map(|m| (m.node, v.id.clone())));
+        }
+        for e in &self.evidence {
+            out.extend(e.nodes.iter().map(|n| (*n, e.id.clone())));
         }
         out
     }
@@ -1205,6 +1217,8 @@ impl DesignContext {
                 "states" => entries(&mut ctx.states, value, "states", &mut lost),
                 "findings" => entries(&mut ctx.findings, value, "findings", &mut lost),
                 "alternatives" => entries(&mut ctx.alternatives, value, "alternatives", &mut lost),
+                "evidence" => entries(&mut ctx.evidence, value, "evidence", &mut lost),
+                "handovers" => entries(&mut ctx.handovers, value, "handovers", &mut lost),
                 "counters" => part(&mut ctx.counters, value, "counters", &mut lost),
                 _ => {}
             }
@@ -1322,6 +1336,24 @@ impl DesignContext {
                 for t in [&mut m.name, &mut m.constraint, &mut m.intent, &mut m.tradeoffs] {
                     c.text(t);
                 }
+            }
+        }
+        c.list(&mut self.evidence, "evidence");
+        for e in &mut self.evidence {
+            for t in [&mut e.id, &mut e.claim, &mut e.scenario, &mut e.result, &mut e.source, &mut e.recorded_by, &mut e.basis] {
+                c.text(t);
+            }
+            c.list(&mut e.nodes, "evidence nodes");
+        }
+        c.list(&mut self.handovers, "handovers");
+        for h in &mut self.handovers {
+            for t in [&mut h.id, &mut h.note, &mut h.author] {
+                c.text(t);
+            }
+            c.list(&mut h.screens, "handover screens");
+            for m in &mut h.screens {
+                c.text(&mut m.name);
+                c.text(&mut m.basis);
             }
         }
         let before = self.counters.len();
@@ -1456,6 +1488,8 @@ impl DesignContext {
         self.findings.iter().for_each(|f| see("F", &f.id));
         self.alternatives.iter().for_each(|v| see("V", &v.id));
         self.brief.required.iter().for_each(|r| see("R", &r.id));
+        self.evidence.iter().for_each(|e| see("E", &e.id));
+        self.handovers.iter().for_each(|h| see("H", &h.id));
         let mut moved = false;
         for (prefix, top) in highest {
             let n = self.counters.entry(prefix.to_string()).or_insert(0);

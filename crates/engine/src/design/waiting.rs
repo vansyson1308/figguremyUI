@@ -38,7 +38,7 @@ fn entry(kind: &'static str, text: &str, by: &str, nodes: Vec<NodeId>, settle: (
     (kind, v)
 }
 
-fn all(doc: &Document, c: &DesignContext) -> Vec<(&'static str, Value)> {
+pub(super) fn all(doc: &Document, c: &DesignContext) -> Vec<(&'static str, Value)> {
     let name = |id: NodeId| doc.node(id).map(|n| n.name.clone()).unwrap_or_default();
     let mut out = Vec::new();
     let mut add = |id: &str, (kind, mut v): (&'static str, Value)| {

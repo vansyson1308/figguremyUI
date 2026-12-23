@@ -32,7 +32,7 @@ pub(crate) mod reduce;
 mod run;
 pub use run::{KNOWN_DIFFERENCES, NOT_MODELLED};
 mod scenario;
-pub(crate) use scenario::{Walk, walks};
+pub(crate) use scenario::{Walk, played, walks};
 mod states;
 pub(crate) use states::not_a_screen;
 mod steps;
@@ -43,7 +43,7 @@ pub(crate) use stress::{case as stress_case, copy_as as stress_copy};
 #[cfg(test)]
 mod tests;
 
-pub(crate) use check::{PageFacts, Where, subject_where};
+pub(crate) use check::{PageFacts, Where, page_facts, subject_where};
 
 /// The step forms `proto.simulate` and `proto.scenario.*` take, for their parameter docs.
 macro_rules! steps_doc {

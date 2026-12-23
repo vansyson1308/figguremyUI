@@ -717,6 +717,12 @@ fn long_file() -> Session {
         "design.alternative.create",
         json!({"source": home, "name": "Một ngón cái", "constraint": LONG_VI, "intent": LONG_VI, "question": LONG_VI}),
     );
+    ex(
+        &mut s,
+        "design.evidence.add",
+        json!({"kind": "human", "claim": LONG_VI, "passed": false, "result": LONG_VI, "source": LONG_VI, "nodes": [home, done]}),
+    );
+    ex(&mut s, "design.handover.keep", json!({"note": LONG_VI}));
     // A long name on the screen and on the layer the panel's buttons and links name.
     ex(&mut s, "node.set", json!({"id": home, "props": {"name": "Màn hình y lệnh thuốc trong ca trực đêm của khoa hồi sức tích cực"}}));
     ex(&mut s, "node.set", json!({"id": go, "props": {"name": "Nút xác nhận đã phát thuốc cho bệnh nhân ở giường này"}}));
@@ -1543,4 +1549,41 @@ fn other_sizes_are_tried_without_touching_the_file() {
     let cells = w.shown()["sizes"]["cells"].clone();
     assert_eq!(cells.as_array().map(Vec::len), Some(8), "{cells}");
     assert!(w.says("320 px wide, longer texts: ") && w.says("768 px wide, texts at twice their size: "), "{:?}", w.texts());
+}
+
+/// What the simulator said and what a person saw stand apart, a change to the screen puts both
+/// out of date in words, and a version kept says which screen it was.
+#[test]
+fn what_is_known_says_how_and_goes_out_of_date_when_the_screen_changes() {
+    let (mut s, home, done, _) = two_screens();
+    ex(&mut s, "proto.scenario.add", json!({"name": "Stay", "start": home, "steps": [{"type": "wait"}]}));
+    let mut w = Win::new(s);
+    w.open(Section::Handover);
+    assert!(w.says("Nothing is recorded yet: whether this works isn't known."));
+    w.button("Run the scenarios and keep the results");
+    assert!(w.says("Simulated") && w.says("Held") && w.says("the simulator") && !w.says("Out of date"));
+    // What somebody saw, about the screen that is selected.
+    w.button("Write down what you saw");
+    assert!(w.says("Select the screens it is about on the canvas."));
+    w.button("Played");
+    w.fill("What did you want to know?", "The button is found without looking for it");
+    w.button("Save");
+    assert!(w.shown()["refused"]["message"].as_str().unwrap().contains("what was looked at"), "{}", w.shown()["refused"]);
+    w.run("select.set", json!({"ids": [done]}));
+    assert!(w.says("It is about the 1 selected layer."));
+    w.button("No");
+    w.fill("What happened?", "Scrolled past it twice");
+    w.button("Save");
+    let e = w.design().evidence[1].clone();
+    assert_eq!((e.kind.id(), e.passed, e.nodes.clone(), e.source.as_str()), ("player", false, vec![done], "user"));
+    assert!(w.says("Did not hold") && w.says("Scrolled past it twice"));
+    // Kept as a version, then a screen changes.
+    w.button("Keep this version");
+    w.fill("What is this version, or what is new in it?", "For Lan to build");
+    w.button("Keep");
+    assert!(w.says("The screens are as they were in H1.") && w.says("For Lan to build"));
+    w.run("node.set", json!({"id": done, "props": {"fill": "#FFEEDD"}}));
+    assert!(w.says("Out of date") && w.says("What it was about has changed since: look again before relying on it."));
+    assert!(w.says("1 screen differs from H1:") && w.says("Done (changed)"), "{:?}", w.panel_reads());
+    assert_eq!(w.shown()["counts"]["evidence"], json!(2));
 }

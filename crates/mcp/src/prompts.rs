@@ -137,16 +137,17 @@ The brief as given: {brief}
         args: &[PromptArg { name: "path", description: "Where to save (default: the path the document already has)", required: false }],
         template: r##"Hand the work over so that a person, or another agent, can go on without you.
 
-1. Save: save_file, to {path}. Note the document id and revision the result names.
+1. Save: save_file, to {path}. Note the document id and revision the result names. Before it, bring what is known up to date: design.evidence.simulate runs the stored scenarios and keeps the results, design.evidence.add {"kind": "rendered", "claim": ..., "passed": ..., "nodes": [<screens>]} records a picture you really looked at. If you can't see pictures, don't record any. What a person played or saw is theirs to record; you may write down what they told you, with their name as "source".
 2. Reopen check: open_file {"path": <the saved file>, "reload": true}, then design_context, check_prototype and run_scenarios again. The brief, decisions, scenarios and findings must read as before and the scenarios must still pass. If anything differs, say exactly what.
 3. List what is open, with ids: design_context {"view": "waiting"} lists what only a person can settle, the last results give the rest:
    - assumptions still untested;
    - proposals waiting for a person: proposed decisions, end states you declared, a choice between alternatives you proposed, alternatives nobody chose;
    - findings: open ones, ones addressed but not confirmed by a re-check, and the judgements and feedback only a person can close;
    - scenarios that failed, and checks that were skipped or not run;
-   - what was simulated and what a person actually saw; never write that it was tested with users;
+   - what was simulated and what a person actually saw: design_context {"view": "evidence", "stale": true} is what no longer holds; never write that it was tested with users unless `human` evidence says so;
    - what is invented: placeholder content and made-up scenario detail.
-4. Name the frames you changed and the file's path. Keep it short, the most serious first, and do not repeat what is settled."##,
+4. For whoever builds it: design_context {"view": "handover"} is the design with its states, components, tokens and what only stands in for something real in the prototype (typing, waiting, a server); {"view": "handover", "format": "markdown"} is the same to read. It is worked out from the file, so correct the file, not the text. Then design.handover.keep {"note": "what is new"} marks this version, and the next hand-off says which screens changed since. The .figcraft file stays the source: a picture, a snippet and a working app are other things.
+5. Name the frames you changed and the file's path. Keep it short, the most serious first, and do not repeat what is settled."##,
         defaults: &[("path", "the path the document already has")],
     },
     PromptDef {

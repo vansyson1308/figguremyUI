@@ -65,6 +65,9 @@ fn edge_json(doc: &Document, e: &Edge) -> Value {
             o.insert("to".into(), json!(to));
             o.insert("toName".into(), json!(name(to)));
         }
+        if let Some(url) = &e.url {
+            o.insert("url".into(), json!(url));
+        }
     }
     v
 }
@@ -90,7 +93,12 @@ pub(super) fn check(s: &mut Session, p: &Value) -> Result<Value> {
         Some(id) => return Err(bad(cmd, format!("`page`: no layer {id}"))),
         None => s.page()?,
     };
-    let facts = Facts::new(doc);
+    Ok(page_facts(&Facts::new(doc), page))
+}
+
+/// What `proto.check` says of `page`.
+pub(crate) fn page_facts(facts: &Facts<'_>, page: NodeId) -> Value {
+    let doc = facts.doc;
     let page_facts = facts.flow(page);
     let g = &page_facts.graph;
     let mut problems = page_facts.flow.clone();
@@ -120,8 +128,8 @@ pub(super) fn check(s: &mut Session, p: &Value) -> Result<Value> {
         })
         .collect();
     let ok = !problems.iter().any(|f| matches!(f.severity, Severity::Blocker | Severity::Major));
-    let declared = states::on_page(&facts, page);
-    Ok(json!({
+    let declared = states::on_page(facts, page);
+    json!({
         "page": page,
         "prototyped": g.prototyped,
         "starts": starts,
@@ -129,7 +137,7 @@ pub(super) fn check(s: &mut Session, p: &Value) -> Result<Value> {
         "states": declared,
         "problems": problems.iter().map(found_json).collect::<Vec<_>>(),
         "ok": ok,
-    }))
+    })
 }
 
 /// Where a finding with subject `subject` would be reported again.
