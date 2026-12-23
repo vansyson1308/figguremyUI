@@ -24,6 +24,7 @@
 pub mod change;
 pub mod client;
 pub mod code;
+mod design;
 mod diff;
 mod docprops;
 pub mod frac;

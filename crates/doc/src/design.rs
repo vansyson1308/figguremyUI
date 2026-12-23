@@ -22,6 +22,8 @@ use serde_json::Value;
 
 use crate::NodeId;
 
+pub mod merge;
+
 /// The longest text one field holds (chars); longer input is refused by the commands.
 pub const MAX_TEXT: usize = 4000;
 /// The most entries one list holds (assumptions, decisions, scenarios, findings, steps, links…).
@@ -87,11 +89,13 @@ impl DesignContext {
         *self == Self::default()
     }
 
-    /// A fresh id with `prefix` (`A` → `A1`, `A2`…).
-    pub fn next_id(&mut self, prefix: &str) -> String {
+    /// A fresh id with `prefix` (`A` → `A1`, `A2`…). In a live session `peer` is the client that
+    /// makes it ([`crate::Document::client_id`]) and part of the id (`A3.2`), so two people adding
+    /// at the same time never give two entries one id; outside of one it is 0 and left out.
+    pub fn next_id(&mut self, prefix: &str, peer: u32) -> String {
         let n = self.counters.entry(prefix.to_string()).or_insert(0);
         *n = n.saturating_add(1);
-        format!("{prefix}{n}")
+        if peer == 0 { format!("{prefix}{n}") } else { format!("{prefix}{n}.{peer}") }
     }
 
     /// Every layer the context links to, with what links to it (`"A1"`, `"S2 step 3"`…), in file
@@ -1355,12 +1359,12 @@ impl DesignContext {
             } else {
                 // `raise_counters` has put the counter past every id it can read as a number; the
                 // loop guards against the others. Each id taken blocks one candidate at most.
-                let mut new = self.next_id("R");
+                let mut new = self.next_id("R", 0);
                 for _ in 0..taken.len() {
                     if !taken.contains(&new) {
                         break;
                     }
-                    new = self.next_id("R");
+                    new = self.next_id("R", 0);
                 }
                 taken.insert(new.clone());
                 Some(new)
@@ -1441,7 +1445,7 @@ impl DesignContext {
         let mut see = |prefix: &'static str, id: &str| {
             let id = id.trim();
             let number = id.get(..prefix.len()).filter(|p| p.eq_ignore_ascii_case(prefix)).and_then(|_| id.get(prefix.len()..));
-            if let Some(n) = number.and_then(|n| n.parse::<u64>().ok()) {
+            if let Some(n) = number.and_then(|n| n.split('.').next()).and_then(|n| n.parse::<u64>().ok()) {
                 let top = highest.entry(prefix).or_insert(0);
                 *top = (*top).max(n);
             }
@@ -1515,7 +1519,7 @@ mod tests {
         assert_eq!((ctx.decisions[0].status, ctx.decisions[0].author.as_str(), ctx.decisions[0].brief_revision), (DecisionStatus::Proposed, "", 0));
         assert!(ctx.findings[0].verification.is_empty() && ctx.alternatives[0].constraints.is_empty());
         assert!(ctx.brief.sponsor.is_empty() && ctx.brief.format.is_empty());
-        assert_eq!(ctx.clone().next_id("D"), "D2", "ids go on from the stored counters");
+        assert_eq!(ctx.clone().next_id("D", 0), "D2", "ids go on from the stored counters");
         // Writing it back adds only the decision's status.
         let mut expected = stored;
         expected["decisions"][0]["status"] = json!("proposed");
@@ -1672,7 +1676,7 @@ mod tests {
         assert_eq!((ctx.findings.len(), ctx.assumptions[0].links.len()), (MAX_ENTRIES, MAX_ENTRIES));
         assert_eq!(ctx.brief.audience.chars().count(), MAX_TEXT, "cut between characters, not inside one");
         assert!(ctx.findings.iter().all(|f| f.message.chars().count() == MAX_TEXT));
-        assert_eq!(DesignContext::clone(ctx).next_id("F"), format!("F{}", MAX_ENTRIES + 1), "ids go on after the ones kept");
+        assert_eq!(DesignContext::clone(ctx).next_id("F", 0), format!("F{}", MAX_ENTRIES + 1), "ids go on after the ones kept");
         // A context within the limits is left alone.
         let mut small = DesignContext { brief: Brief { audience: "é".repeat(MAX_TEXT), ..Brief::default() }, ..DesignContext::default() };
         assert!(small.clamp().is_empty());
@@ -1884,7 +1888,7 @@ mod tests {
         assert!(ctx.load_issues.0.join("; ").contains(&format!("`states` from {} to {MAX_ENTRIES} entries", MAX_ENTRIES + 2)));
         // Counters behind the ids in use are raised for required elements too.
         let ctx = DesignContext::from_stored(json!({"brief": {"required": [{"id": "R7", "text": "x"}]}}));
-        assert_eq!(DesignContext::clone(&ctx).next_id("R"), "R8");
+        assert_eq!(DesignContext::clone(&ctx).next_id("R", 0), "R8");
     }
 
     #[test]
@@ -1931,7 +1935,7 @@ mod tests {
         ] {
             assert!(said.contains(part), "{part}: {said}");
         }
-        assert_eq!(DesignContext::clone(&ctx).next_id("R"), "R5");
+        assert_eq!(DesignContext::clone(&ctx).next_id("R", 0), "R5");
         // A context that needs nothing repaired says nothing.
         assert!(DesignContext::from_stored(json!({"states": [{"frame": 2, "kind": "error"}]})).load_issues.0.is_empty());
     }
@@ -1946,10 +1950,10 @@ mod tests {
         let said = ctx.load_issues.0.join("; ");
         assert!(said.contains("a required element had no id and was given R2"), "{said}");
         assert!(!said.contains("a second required element"), "nothing was given twice: {said}");
-        assert_eq!(DesignContext::clone(&ctx).next_id("R"), "R3");
+        assert_eq!(DesignContext::clone(&ctx).next_id("R", 0), "R3");
         // Counters of the other entries are raised by ids in any case too.
         let ctx = DesignContext::from_stored(json!({"assumptions": [{"id": "a4", "text": "t"}]}));
-        assert_eq!(DesignContext::clone(&ctx).next_id("A"), "A5");
+        assert_eq!(DesignContext::clone(&ctx).next_id("A", 0), "A5");
         // Near miss: a repeat in another case is still a repeat, and the later one moves.
         let ctx = DesignContext::from_stored(json!({"brief": {"required": [{"id": "R1", "text": "a"}, {"id": " r1 ", "text": "b"}]}}));
         let ids: Vec<&str> = ctx.brief.required.iter().map(|r| r.id.as_str()).collect();

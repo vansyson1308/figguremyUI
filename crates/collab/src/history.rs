@@ -10,6 +10,7 @@ use figcraft_doc::NodeId;
 
 use crate::Error;
 use crate::change::{Change, DocProp, Entry, Family, Json, Prop, Target};
+use crate::design;
 use crate::replica::{Mode, Replica, create_change};
 
 /// Index of the state before a step in its two-sided records.
@@ -275,6 +276,17 @@ impl Step {
         todo.sort_by_key(|(d, _)| *d);
         let mut todo: Vec<Change> = todo.into_iter().map(|(_, c)| c).collect();
         for (t, v) in &self.writes {
+            // The design context is one value holding many entries: what others changed in it since
+            // stays, and what this step changed goes.
+            if *t == Target::Doc(DocProp::Design) {
+                if let Some(now) = work.value(t)? {
+                    let want = design::take_back(v[other].as_ref(), v[side].as_ref(), &now)?;
+                    if want != now {
+                        todo.extend(t.write(Some(&want)));
+                    }
+                }
+                continue;
+            }
             let moved_away = matches!(t, Target::Node(id, Prop::Position) if self.taken.contains(&Target::Node(*id, Prop::Parent)));
             if self.taken.contains(t) || moved_away {
                 continue;

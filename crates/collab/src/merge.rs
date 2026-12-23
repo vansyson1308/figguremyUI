@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use crate::change::{Change, DocProp, Entry, Json, Prop};
+use crate::design;
 use crate::replica::{Mode, Positions, Replica, create_change};
 use crate::{Error, diff};
 
@@ -418,6 +419,12 @@ pub fn plan(base: &Document, branch: &Document, main: &Document) -> Result<Plan,
             lists.push((bi, mi.clone(), value));
             continue;
         }
+        if k == Key::Doc(DocProp::Design)
+            && let Some(value) = design::settled(&base.design, &branch.design, &main.design)
+        {
+            lists.push((bi, mi.clone(), value));
+            continue;
+        }
         match (&k, merged_fields(base, &k, only(&bi, &bc), only(mi, &mc))) {
             (_, Some(f)) if f.branch.is_empty() => lists.push((bi, mi.clone(), Json(Value::Object(f.merged)))),
             (Key::Node(id, prop), Some(f)) => {
@@ -435,7 +442,7 @@ pub fn plan(base: &Document, branch: &Document, main: &Document) -> Result<Plan,
     for (bi, mi, value) in lists {
         for (changes, at) in [(&mut bc, bi), (&mut mc, mi)] {
             for i in at {
-                if let Some(Change::Set { value: v, .. }) = changes.get_mut(i) {
+                if let Some(Change::Set { value: v, .. } | Change::SetDoc { value: v, .. }) = changes.get_mut(i) {
                     *v = value.clone();
                 }
             }

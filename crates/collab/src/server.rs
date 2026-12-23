@@ -2,11 +2,14 @@
 //! batches. A pure state machine: the transport feeds it messages and delivers what it returns.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::Arc;
 
+use figcraft_doc::design::DesignContext;
 use figcraft_doc::{Document, NodeId};
 use serde::{Deserialize, Serialize};
 
-use crate::change::{Change, Entry, Family, Prop, Target};
+use crate::change::{Change, DocProp, Entry, Family, Json, Prop, Target};
+use crate::design::{self, Sent};
 use crate::message::{
     Accepted, Access, CatchUp, ClientMsg, Hello, PROTOCOL, Peer, Presence, Processed, Resume, ServerMsg, Signal, reads_comments, reads_signals,
 };
@@ -80,6 +83,10 @@ pub struct Server {
     /// Changes in `log`, and about how many bytes it holds ([`weight`]).
     log_changes: usize,
     log_bytes: usize,
+    /// The design context before the oldest batch of `log` (`None`: not known after a restart).
+    design_floor: Option<Arc<DesignContext>>,
+    /// What each client's last design context was, for the ones it makes before hearing back.
+    designs: BTreeMap<u32, Sent>,
     /// The connected clients that may not edit, and what they may do instead (view, or comment).
     limited: BTreeMap<u32, Access>,
     /// What changed the lasting state since it was last taken (`None`: not kept).
@@ -126,6 +133,7 @@ impl Server {
     /// modes or comments), so ids from earlier sessions are never handed out again.
     pub fn new(doc: Document, token: impl Into<String>, limits: Limits) -> Server {
         let next_client = doc.highest_id_space().saturating_add(1);
+        let design_floor = Some(doc.design.clone());
         Server {
             session: new_session_id(),
             state: Replica::new(doc),
@@ -143,6 +151,8 @@ impl Server {
             log: VecDeque::new(),
             log_changes: 0,
             log_bytes: 0,
+            design_floor,
+            designs: BTreeMap::new(),
             limited: BTreeMap::new(),
             journal: None,
             signals: BTreeSet::new(),
@@ -193,6 +203,10 @@ impl Server {
         let puts_images = state.log.iter().flat_map(|a| &a.changes).any(Change::is_image);
         server.resync = left_out > 0 || puts_images;
         if contiguous && state.log.last().is_none_or(|a| a.seq == state.seq) {
+            // The snapshot's design context is the one before the log only when the log has none.
+            if state.log.iter().any(|a| design::last(&a.changes).is_some()) {
+                server.design_floor = None;
+            }
             for a in state.log {
                 server.remember(a);
             }
@@ -243,8 +257,10 @@ impl Server {
                     self.resync = true;
                 }
                 self.accept(acc.author, self.seq, &acc.changes)?;
-                self.issued.entry(acc.author).or_default().note(acc.batch_id, false);
-                self.next_client = self.next_client.max(acc.author.saturating_add(1));
+                if acc.author != design::SERVER {
+                    self.issued.entry(acc.author).or_default().note(acc.batch_id, false);
+                    self.next_client = self.next_client.max(acc.author.saturating_add(1));
+                }
                 self.remember(acc);
                 Ok(())
             }
@@ -271,6 +287,7 @@ impl Server {
         {
             self.issued.remove(&old);
             self.secrets.remove(&old);
+            self.designs.remove(&old);
         }
     }
 
@@ -419,18 +436,24 @@ impl Server {
                     Some(Access::Comment) if !changes.iter().all(Change::is_comment) => Err(Error::Invalid(COMMENT_ONLY.into())),
                     _ => {
                         denied = false;
-                        self.accept(from, base_seq, &changes)
+                        self.accept_merging(from, base_seq, &changes)
                     }
                 };
                 if let Some(p) = self.issued.get_mut(&from) {
                     p.note(batch_id, result.is_err());
                 }
                 match result {
-                    Ok(()) => {
-                        let acc = Accepted { seq: self.seq, author: from, batch_id, changes };
-                        self.remember(acc.clone());
-                        self.note(Journal::Accepted(acc.clone()));
-                        vec![Outgoing::All(ServerMsg::Changes(acc))]
+                    Ok(merged) => {
+                        let mut out = vec![self.accepted(from, batch_id, changes)];
+                        if let Some((change, sent)) = merged {
+                            if let Some(c) = change
+                                && self.accept(design::SERVER, self.seq, std::slice::from_ref(&c)).is_ok()
+                            {
+                                out.push(self.accepted(design::SERVER, 0, vec![c]));
+                            }
+                            self.designs.insert(from, Sent { seq: self.seq, ..sent });
+                        }
+                        out
                     }
                     Err(e) => {
                         self.note(Journal::Refused { client: from, batch_id });
@@ -502,6 +525,9 @@ impl Server {
                 || self.log_bytes > self.limits.max_log_bytes)
         {
             if let Some(old) = self.log.pop_front() {
+                if let Some(v) = design::last(&old.changes) {
+                    self.design_floor = v.read::<DesignContext>("design").ok().map(Arc::new);
+                }
                 self.log_changes = self.log_changes.saturating_sub(old.changes.len());
                 self.log_bytes = self.log_bytes.saturating_sub(weight(&old.changes));
             }
@@ -511,6 +537,52 @@ impl Server {
     /// About how many bytes the batches kept for reconnecting clients hold.
     pub fn log_bytes(&self) -> usize {
         self.log_bytes
+    }
+
+    /// The design context as of batch `seq`; `None` when that is further back than the log.
+    fn design_at(&self, seq: u64) -> Option<Arc<DesignContext>> {
+        if seq >= self.seq {
+            return Some(self.state.document().design.clone());
+        }
+        if self.log.front().is_none_or(|first| first.seq > seq.saturating_add(1)) {
+            return None;
+        }
+        match self.log.iter().rev().filter(|a| a.seq <= seq).find_map(|a| design::last(&a.changes)) {
+            Some(v) => v.read::<DesignContext>("design").ok().map(Arc::new),
+            None => self.design_floor.clone(),
+        }
+    }
+
+    /// The batch just accepted, kept and journaled, for everyone.
+    fn accepted(&mut self, author: u32, batch_id: u64, changes: Vec<Change>) -> Outgoing {
+        let acc = Accepted { seq: self.seq, author, batch_id, changes };
+        self.remember(acc.clone());
+        self.note(Journal::Accepted(acc.clone()));
+        Outgoing::All(ServerMsg::Changes(acc))
+    }
+
+    /// [`accept`](Self::accept), and what the design context the batch sets comes to on top of
+    /// what others changed since batch `base_seq`: the change that says so (`None`: it is what the
+    /// batch says already), and what the author is left looking at. Refused when the two together
+    /// are more than a file may hold.
+    fn accept_merging(&mut self, from: u32, base_seq: u64, changes: &[Change]) -> Result<Option<(Option<Change>, Sent)>, Error> {
+        let merged = match design::last(changes) {
+            Some(value) if base_seq <= self.seq => {
+                let base = self.design_at(base_seq);
+                // What they sent before is what they see until they were told what became of it.
+                let prior = self.designs.get(&from).filter(|s| s.seq > base_seq);
+                let sent = value.read::<DesignContext>("design")?;
+                let (context, left) = design::rebase(base.as_deref(), &self.state.document().design, sent, prior)?;
+                let change = (context != left.context).then(|| Json::of(&context)).transpose()?;
+                if let Some(v) = &change {
+                    docprops::design_within_limits(v)?;
+                }
+                Some((change.map(|value| Change::SetDoc { prop: DocProp::Design, value }), left))
+            }
+            _ => None,
+        };
+        self.accept(from, base_seq, changes)?;
+        Ok(merged)
     }
 
     /// Validate and apply a batch; on success it has the next sequence number.

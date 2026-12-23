@@ -258,7 +258,7 @@ fn assumption_add(s: &mut Session, p: &Value) -> Result<Value> {
     edit(s, |ctx, doc| {
         let links = layers(cmd, doc, p, "links")?.unwrap_or_default();
         room_for(cmd, "assumptions", ctx.assumptions.len(), 1)?;
-        let a = Assumption { id: ctx.next_id("A"), text: statement, status: status.unwrap_or_default(), evidence, links };
+        let a = Assumption { id: ctx.next_id("A", doc.client_id()), text: statement, status: status.unwrap_or_default(), evidence, links };
         check_assumption(cmd, &a)?;
         let id = a.id.clone();
         ctx.assumptions.push(a);
@@ -350,9 +350,16 @@ fn assumption_refs(cmd: &str, ctx: &DesignContext, p: &Value, key: &str) -> Resu
 }
 
 /// A decision recorded by whoever runs the command: the user's stands, an agent's is a proposal.
-pub(super) fn new_decision(ctx: &mut DesignContext, agent: Option<&str>, title: String, rationale: String, links: Vec<NodeId>) -> Decision {
+pub(super) fn new_decision(
+    ctx: &mut DesignContext,
+    doc: &Document,
+    agent: Option<&str>,
+    title: String,
+    rationale: String,
+    links: Vec<NodeId>,
+) -> Decision {
     Decision {
-        id: ctx.next_id("D"),
+        id: ctx.next_id("D", doc.client_id()),
         title,
         rationale,
         author: agent.unwrap_or(super::input::USER).to_string(),
@@ -373,7 +380,7 @@ fn decision_add(s: &mut Session, p: &Value) -> Result<Value> {
         let assumptions = assumption_refs(cmd, ctx, p, "assumptions")?.unwrap_or_default();
         let links = layers(cmd, doc, p, "links")?.unwrap_or_default();
         room_for(cmd, "decisions", ctx.decisions.len(), 1)?;
-        let d = Decision { rejected, assumptions, ..new_decision(ctx, agent.as_deref(), title, rationale, links) };
+        let d = Decision { rejected, assumptions, ..new_decision(ctx, doc, agent.as_deref(), title, rationale, links) };
         let out = json!({"id": d.id, "status": d.status});
         ctx.decisions.push(d);
         Ok(out)

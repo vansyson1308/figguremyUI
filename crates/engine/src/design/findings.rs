@@ -219,7 +219,7 @@ fn record(s: &mut Session, p: &Value) -> Result<Value> {
                 Some(_) => {}
                 None if ctx.findings.len() >= MAX_ENTRIES => truncated += 1,
                 None => {
-                    let id = ctx.next_id("F");
+                    let id = ctx.next_id("F", doc.client_id());
                     ctx.findings.push(Finding {
                         id: id.clone(),
                         kind: FindingKind::Check,
@@ -292,7 +292,7 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
     edit(s, |ctx, doc| {
         let nodes = layers(cmd, doc, p, "nodes")?.unwrap_or_default();
         room_for(cmd, "findings", ctx.findings.len(), 1)?;
-        let id = ctx.next_id("F");
+        let id = ctx.next_id("F", doc.client_id());
         ctx.findings.push(Finding {
             id: id.clone(),
             kind,

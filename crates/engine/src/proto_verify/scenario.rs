@@ -86,8 +86,9 @@ pub(super) fn add(s: &mut Session, p: &Value) -> Result<Value> {
     if doc.design.scenarios.len() >= MAX_ENTRIES {
         return Err(bad(cmd, format!("the file holds {MAX_ENTRIES} scenarios already, the most it keeps")));
     }
+    let peer = s.doc()?.client_id();
     let design = Arc::make_mut(&mut s.doc_mut()?.design);
-    scenario.id = design.next_id("S");
+    scenario.id = design.next_id("S", peer);
     let id = scenario.id.clone();
     design.scenarios.push(scenario);
     Ok(json!({"id": id}))

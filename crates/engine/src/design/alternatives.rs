@@ -177,7 +177,7 @@ fn create(s: &mut Session, p: &Value) -> Result<Value> {
         }
         None => {
             room_for(cmd, "sets of alternatives", ctx.alternatives.len(), 1)?;
-            let id = ctx.next_id("V");
+            let id = ctx.next_id("V", doc.client_id());
             ctx.alternatives.push(AlternativeSet {
                 id,
                 source,
@@ -417,7 +417,7 @@ fn choose(s: &mut Session, p: &Value) -> Result<Value> {
         let asked = if set.question.is_empty() { String::new() } else { format!(": {}", set.question) };
         let title: String = format!("Chose \"{name}\"{asked}").chars().take(MAX_TEXT).collect();
         room_for(cmd, "decisions", ctx.decisions.len(), 1)?;
-        let decision = new_decision(ctx, agent.as_deref(), title, rationale, vec![node]);
+        let decision = new_decision(ctx, doc, agent.as_deref(), title, rationale, vec![node]);
         let set = set_mut(cmd, ctx, &id)?;
         let out = match &agent {
             // A person's choice stands, and settles whatever an agent had proposed.
