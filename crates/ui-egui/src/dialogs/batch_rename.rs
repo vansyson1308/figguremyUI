@@ -59,6 +59,7 @@ pub(super) fn batch_rename_dialog(app: &mut FigApp, ctx: &Context) {
     let mut cancel = false;
     let mut apply = false;
     window(tr("Rename layers"), ctx).id(egui::Id::unique("Rename layers")).open(&mut open).show(ctx, |ui| {
+        crate::a11y::dialog(ui);
         ui.set_width(320.0);
         ui.label(RichText::new(trn("{n} layers", n, &[])).color(t.text_secondary));
         ui.add_space(6.0);

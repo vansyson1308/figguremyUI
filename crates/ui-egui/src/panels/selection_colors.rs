@@ -292,6 +292,7 @@ fn create_form(app: &mut FigApp, ctx: &egui::Context, document: u64) {
     }
     let (mut open, mut cancel, mut create) = (true, false, false);
     crate::dialogs::window(tr("Create style"), ctx).id(create_form_id().with("window")).open(&mut open).show(ctx, |ui| {
+        crate::a11y::dialog(ui);
         ui.set_width(240.0);
         ui.horizontal(|ui| {
             widgets::swatch(ui, &form.paint, 24.0);

@@ -12,6 +12,7 @@ pub(super) fn color_profile_dialog(app: &mut FigApp, ctx: &Context) {
     let mut open = true;
     let mut apply = None;
     window(tr("Color profile"), ctx).open(&mut open).show(ctx, |ui| {
+        crate::a11y::dialog(ui);
         ui.set_width(340.0);
         ui.label(RichText::new(tr("Color values in this file are in this color space.")).color(t.text_secondary).font(regular(11.0)));
         ui.add_space(8.0);

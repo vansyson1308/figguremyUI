@@ -135,6 +135,7 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
     let mut open = true;
     let mut close_clicked = false;
     crate::dialogs::window(tr("Import report"), ctx).open(&mut open).show(ctx, |ui| {
+        crate::a11y::dialog(ui);
         ui.set_width(420.0);
         ui.label(RichText::new(&report.name).strong());
         ui.label(if report.appended {
@@ -169,6 +170,7 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
                     ui.label(note);
                     ui.add_space(4.0);
                 }
+                crate::a11y::scroll_dialog(ui);
             });
         }
         let omitted = report.note_count.saturating_sub(report.notes.len());

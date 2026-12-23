@@ -40,6 +40,9 @@ pub(crate) mod steps;
 /// more room than layer names.
 pub const MIN_WIDTH: f32 = 320.0;
 
+/// The least a control of the panel measures each way (WCAG 2.2, 2.5.8).
+pub(crate) const TARGET: f32 = 24.0;
+
 /// The parts of the design context, one shown at a time.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Section {
@@ -266,6 +269,9 @@ pub struct ContextUi {
     pub open: bool,
     pub section: Section,
     pub(crate) form: Option<Form>,
+    /// The control the keyboard was on when the form opened, and whether the form has closed
+    /// since: the keyboard goes back there.
+    opener: Option<(Id, bool)>,
     /// What the engine refused outside a form, and the entry it was about (`A1`, `brief`…).
     pub(crate) error: Option<(String, String)>,
     /// What the read-only commands answered, by the file (its uid) they were run on.
@@ -491,13 +497,30 @@ pub(crate) fn part(ui: &mut Ui, label: &str, text: &str) {
 /// Text that goes somewhere when clicked.
 pub(crate) fn link(ui: &mut Ui, text: &str) -> Response {
     let t = Tokens::get(ui.ctx());
-    let resp = ui.add(egui::Label::new(egui::RichText::new(text).font(regular(11.0)).color(t.accent_text).underline()).wrap().sense(Sense::click()));
+    let label = egui::Label::new(egui::RichText::new(text).font(regular(11.0)).color(t.accent_text).underline()).sense(Sense::hover());
+    let size = ui.painter().layout_no_wrap(text.to_string(), regular(11.0), t.accent_text).size();
+    let (shown, takes) = if size.x < TARGET {
+        // "S1": what takes the click is wider than the text. As tall as the text, so that a row
+        // centres it like the longer links beside it.
+        let r = ui.allocate_ui(vec2(TARGET, size.y), |ui| {
+            ui.set_min_width(TARGET);
+            ui.add(label).rect
+        });
+        (r.inner, r.response.rect)
+    } else {
+        let r = ui.add(label.wrap()).rect;
+        (r, r)
+    };
+    // A line of text is 13 points tall: what takes the click reaches a little above and below it.
+    let takes = takes.expand2(vec2(0.0, ((TARGET - takes.height()) / 2.0).max(0.0)));
+    let resp = ui.interact(takes, ui.next_auto_id().with("link"), Sense::click());
+    ui.skip_ahead_auto_ids(1);
     crate::a11y::link(&resp, text);
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     if resp.has_focus() {
-        ui.painter().rect_stroke(resp.rect.expand(2.0), CornerRadius::same(3), Stroke::new(1.5, t.focus), StrokeKind::Outside);
+        ui.painter().rect_stroke(shown.expand(2.0), CornerRadius::same(3), Stroke::new(1.5, t.focus), StrokeKind::Outside);
     }
     resp
 }
@@ -656,8 +679,8 @@ pub(crate) fn layer_links(app: &mut FigApp, ui: &mut Ui, cx: &Cx, layers: &[Node
             let text = cx.name(*id).unwrap_or(&missing);
             // A layer and its remove button wrap together: the button never starts a line alone.
             let text_w = ui.painter().layout_no_wrap(text.to_string(), regular(11.0), Color32::WHITE).size().x;
-            let w = (text_w + if unlink { 22.0 } else { 0.0 } + 2.0).min(ui.max_rect().width());
-            ui.allocate_ui_with_layout(vec2(w, 18.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            let w = (text_w + if unlink { TARGET + 6.0 } else { 0.0 } + 2.0).min(ui.max_rect().width());
+            ui.allocate_ui_with_layout(vec2(w, TARGET), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 match cx.name(*id) {
                     Some(name) => {
@@ -671,7 +694,7 @@ pub(crate) fn layer_links(app: &mut FigApp, ui: &mut Ui, cx: &Cx, layers: &[Node
                 }
                 // Named after what it takes away: several in a row aren't heard alike (QC2-11).
                 let what = trf("Remove the link to {name}", &[("name", &text)]);
-                if unlink && icons::button(ui, Icon::Close, 16.0, false, &what).clicked() {
+                if unlink && icons::button(ui, Icon::Close, TARGET, false, &what).clicked() {
                     gone = Some(*id);
                 }
             });
@@ -762,6 +785,38 @@ pub(crate) fn stage(app: &mut FigApp, ui: &mut Ui, cx: &Cx) {
 
 /// Draw the panel.
 pub fn panel(app: &mut FigApp, ui: &mut Ui) {
+    let focused = ui.ctx().memory(|m| m.focused());
+    let (section, had_form) = (app.ui.context.section, app.ui.context.form.is_some());
+    draw(app, ui);
+    let state = &mut app.ui.context;
+    let has_form = state.form.is_some();
+    match state.opener {
+        Some((id, false)) if !has_form => {
+            state.opener = (section == state.section).then_some((id, true));
+            ui.ctx().request_repaint();
+        }
+        // Drawn once since the form closed: [`give_back`] had its turn.
+        Some((_, true)) if !had_form && !has_form => state.opener = None,
+        _ if has_form && !had_form => state.opener = focused.map(|id| (id, false)),
+        _ => {}
+    }
+}
+
+/// A form took the place of the button it was opened with. When it closes, that button is drawn
+/// again where it was and has the keyboard again: without this, a person working without a
+/// pointer starts over from the top of the window after every form.
+fn give_back(app: &mut FigApp, ui: &Ui) {
+    let ctx = ui.ctx();
+    let Some((id, true)) = app.ui.context.opener else { return };
+    let drawn = |id: Id| ctx.viewport(|v| v.this_pass.widgets.get(id).is_some());
+    let lost = ctx.memory(|m| m.focused()).is_none_or(|f| !drawn(f));
+    if crate::a11y::keyboard(ctx) && lost && drawn(id) {
+        ctx.memory_mut(|m| m.request_focus(id));
+        app.ui.nav.scroll_to = Some(id);
+    }
+}
+
+fn draw(app: &mut FigApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
     let w = ui.available_width();
     app.ui.context.rect = Some(ui.max_rect());
@@ -825,6 +880,7 @@ pub fn panel(app: &mut FigApp, ui: &mut Ui) {
             Section::Handover => handover::show(app, ui, &cx),
         }
         ui.add_space(24.0);
+        give_back(app, ui);
         // Tab moved the keyboard to a control scrolled out of sight: bring it into view.
         crate::a11y::scroll_focus(&mut app.ui.nav, ui, crate::a11y::Region::Layers);
     });

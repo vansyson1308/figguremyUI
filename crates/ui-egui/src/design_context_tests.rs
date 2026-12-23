@@ -15,6 +15,8 @@ use crate::design_context::{MIN_WIDTH, Section, field_id};
 use crate::theme::Tokens;
 use crate::{FigApp, NoServices};
 
+mod keyboard;
+
 /// The app in a window of a given size.
 struct Win {
     ctx: egui::Context,

@@ -255,7 +255,7 @@ const PICTURE: f32 = 132.0;
 type Pictures = std::collections::BTreeMap<NodeId, (std::sync::Arc<figcraft_doc::Document>, Option<egui::TextureHandle>)>;
 
 /// A small picture of frame `node`, kept while its layers stay the same. Clicking it goes to the
-/// frame, as the link with its name does.
+/// frame, as the link with its name does: that one is Tab's stop, so the picture isn't another.
 fn picture(app: &mut FigApp, ui: &mut Ui, cx: &Cx, node: NodeId, name: &str) {
     let id = cx.id("alternative pictures");
     let kept = ui.data(|d| d.get_temp::<Pictures>(id)).and_then(|p| p.get(&node).cloned());
@@ -267,7 +267,7 @@ fn picture(app: &mut FigApp, ui: &mut Ui, cx: &Cx, node: NodeId, name: &str) {
     let Some(tex) = tex else { return };
     let size = tex.size_vec2() * (PICTURE / tex.size_vec2().max_elem().max(1.0)).min(1.0);
     let t = Tokens::get(ui.ctx());
-    let shown = ui.add(egui::Image::new((tex.id(), size)).sense(egui::Sense::click()).alt_text(name));
+    let shown = ui.add(egui::Image::new((tex.id(), size)).sense(egui::Sense::CLICK).alt_text(name));
     ui.painter().rect_stroke(shown.rect, 0.0, egui::Stroke::new(1.0, t.border), egui::StrokeKind::Outside);
     if shown.on_hover_text(tr("Show it on the canvas")).clicked() {
         go_to(app, node);

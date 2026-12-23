@@ -224,6 +224,7 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
     if app.ui.about {
         let mut open = true;
         window(tr("About Figgure My UI"), ctx).open(&mut open).show(ctx, |ui| {
+            crate::a11y::dialog(ui);
             ui.set_width(ABOUT_WIDTH);
             tab_strip(ui, &t, &AboutTab::ALL, AboutTab::label, &mut app.ui.about_tab);
             ui.add_space(12.0);
@@ -240,6 +241,7 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
     if app.ui.preferences {
         let mut open = true;
         window(tr("Preferences"), ctx).open(&mut open).show(ctx, |ui| {
+            crate::a11y::dialog(ui);
             ui.set_width(360.0);
             let prefs = app.session.prefs.clone();
             let mut toggles = vec![];

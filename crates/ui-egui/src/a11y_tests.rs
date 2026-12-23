@@ -508,3 +508,71 @@ fn a_mixed_checkbox_paints_a_dash_and_a_checked_one_a_tick() {
     assert!(!checked.iter().any(|r| r.width() >= 5.0 && r.height() <= 2.5), "no dash on a checked box: {checked:?}");
     assert!(box_marks(Some(false)).is_empty(), "an empty box paints no mark");
 }
+
+/// Whether the control with the keyboard is in a dialog (egui's middle layer), and its name.
+fn in_dialog(u: &Ui) -> (bool, String) {
+    let id = u.ctx.memory(|m| m.focused());
+    let layer = id.and_then(|id| u.ctx.read_response(id)).map(|r| r.layer_id);
+    (layer.is_some_and(|l| l.order == egui::Order::Middle), name(u))
+}
+
+/// Preferences holds "Reduce motion": reaching it took a Tab through every control of the window.
+#[test]
+fn tab_goes_into_an_open_dialog_stays_there_and_escape_gives_the_keyboard_back() {
+    let (mut u, ..) = setup();
+    f6(&mut u, false);
+    let before = name(&u);
+    assert!(!before.is_empty(), "a control has the keyboard");
+    u.app.ui.preferences = true;
+    u.frame(vec![]);
+    u.frame(vec![]);
+    let mut stops = Vec::new();
+    for _ in 0..60 {
+        press(&mut u, Key::Tab, Modifiers::NONE);
+        let (inside, name) = in_dialog(&u);
+        assert!(inside, "Tab left the dialog for {name:?} after {stops:?}");
+        if stops.first() == Some(&name) {
+            break;
+        }
+        stops.push(name);
+    }
+    // The window's own close button: egui names it for screen readers, `focused_name` doesn't.
+    assert_eq!(stops.iter().filter(|s| s.trim().is_empty()).count(), 1, "{stops:?}");
+    assert!(stops.len() > 6 && stops.len() < 60, "round its controls: {stops:?}");
+    assert!(stops.iter().any(|s| s == "Reduce motion"), "{stops:?}");
+    press(&mut u, Key::Tab, Modifiers::SHIFT);
+    assert_eq!(in_dialog(&u), (true, stops.last().unwrap().clone()), "Shift+Tab goes round the other way");
+    press(&mut u, Key::Escape, Modifiers::NONE);
+    u.frame(vec![]);
+    assert!(!u.app.ui.preferences, "Escape closes it");
+    assert_eq!(name(&u), before, "the keyboard is back where it was");
+}
+
+/// A dialog the pointer opened leaves the keyboard alone until Tab is pressed.
+#[test]
+fn a_dialog_takes_nothing_until_tab_is_pressed() {
+    let (mut u, ..) = setup();
+    let before = u.ctx.memory(|m| m.focused());
+    u.app.ui.about = true;
+    u.frame(vec![]);
+    u.frame(vec![]);
+    assert_eq!(u.ctx.memory(|m| m.focused()), before);
+    press(&mut u, Key::Escape, Modifiers::NONE);
+    assert!(!u.app.ui.about);
+}
+
+/// The shortcuts are text only: with the keyboard in the dialog, Page Down reaches the rest.
+#[test]
+fn a_dialogs_long_text_scrolls_from_the_keyboard() {
+    let (mut u, ..) = setup();
+    u.app.ui.shortcuts_panel = true;
+    u.frame(vec![]);
+    u.frame(vec![]);
+    press(&mut u, Key::Tab, Modifiers::NONE);
+    assert!(in_dialog(&u).0, "{:?}", in_dialog(&u));
+    let revision = u.app.session.ds().unwrap().revision;
+    press(&mut u, Key::PageDown, Modifiers::NONE);
+    press(&mut u, Key::ArrowDown, Modifiers::NONE);
+    assert!(in_dialog(&u).0, "the keyboard stays");
+    assert_eq!(u.app.session.ds().unwrap().revision, revision, "the selected layer isn't nudged");
+}

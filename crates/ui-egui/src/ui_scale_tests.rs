@@ -170,10 +170,10 @@ fn the_interface_size_menu_works_from_the_keyboard() {
     };
     let press = |u: &mut Ui, key: Key| press_mod(u, key, Modifiers::NONE);
     let open = |u: &mut Ui| {
-        // The Preferences dialog is not modal for the keyboard: Tab crosses the main window first.
+        // Tab goes into the dialog at once, from wherever the keyboard was.
         let mut tabs = 0;
         while focused_name(&u.ctx) != "Interface size" {
-            assert!(tabs < 140, "Tab never reaches the Interface size menu (focus: {:?})", focused_name(&u.ctx));
+            assert!(tabs < 30, "Tab never reaches the Interface size menu (focus: {:?})", focused_name(&u.ctx));
             press(u, Key::Tab);
             tabs += 1;
         }

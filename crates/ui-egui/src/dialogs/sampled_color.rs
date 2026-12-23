@@ -94,6 +94,7 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
         .unwrap_or_default();
     let (mut open, mut cancel, mut create) = (true, false, false);
     window(tr("Create from color"), ctx).id(egui::Id::unique("Create from color")).open(&mut open).show(ctx, |ui| {
+        crate::a11y::dialog(ui);
         ui.set_width(280.0);
         ui.horizontal(|ui| {
             let paint = Color::from_hex(&s.color).map(Paint::solid);

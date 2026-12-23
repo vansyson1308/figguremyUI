@@ -88,6 +88,7 @@ pub(super) fn export_dialog(app: &mut FigApp, ctx: &Context) {
     ];
     let mut choice = None;
     window(tr("Export"), ctx).open(&mut open).show(ctx, |ui| {
+        crate::a11y::dialog(ui);
         ui.set_width(320.0);
         let caption = |ui: &mut egui::Ui, s: &str| {
             ui.label(RichText::new(s).font(regular(11.0)).color(t.text_secondary));

@@ -103,6 +103,7 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
     let width = (ctx.content_rect().width() - 48.0).clamp(480.0, 1040.0);
     let mut open = true;
     crate::dialogs::window(tr("Keyboard shortcuts"), ctx).anchor(Align2::CENTER_BOTTOM, vec2(0.0, -16.0)).open(&mut open).show(ctx, |ui| {
+        crate::a11y::dialog(ui);
         ui.set_width(width);
         ui.horizontal(|ui| {
             crate::dialogs::tab_strip(ui, &t, &Group::ALL, |g| tr(g.label()), &mut app.ui.shortcuts_tab);
@@ -139,6 +140,7 @@ pub fn show(app: &mut FigApp, ctx: &Context) {
                     });
                 }
             });
+            crate::a11y::scroll_dialog(ui);
         });
     });
     if !open {

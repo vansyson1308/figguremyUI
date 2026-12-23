@@ -427,7 +427,7 @@ fn end_states(app: &mut FigApp, ui: &mut Ui, cx: &Cx) {
         // `proto.endState.set` that only gives a new reason leaves it a proposal (only Accept,
         // above, accepts it), so rewording what the agent wrote accepts nothing unasked.
         if cx.name(e.node).is_some()
-            && let Some(reason) = widgets::multiline_field(ui, cx.id(("end", e.node)), &e.reason, "", 1)
+            && let Some(reason) = widgets::multiline_field_named(ui, cx.id(("end", e.node)), &e.reason, "", 1, tr("Why the flow may end here"))
         {
             act(app, "ends", "proto.endState.set", json!({"id": e.node, "reason": reason}));
         }
