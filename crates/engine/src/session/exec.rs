@@ -79,12 +79,15 @@ impl Session {
             return Ok(());
         }
         let since = ds.changes_since(expected).into_iter().filter(|c| c.revision <= actual).collect();
+        let (layers, more_layers) = crate::changes::for_conflict(ds, expected, actual);
         Err(EngineError::Conflict(Box::new(crate::error::Conflict {
             cmd: id.to_string(),
             document: (ds.uid, ds.doc.name.clone()),
             expected,
             actual,
             since,
+            layers,
+            more_layers,
         })))
     }
 
@@ -216,6 +219,7 @@ impl Session {
             .and_then(|v| self.check_instance_structure(id, &before).map(|()| v))
             .and_then(|v| self.check_preview(id, &before).map(|()| v))
             .and_then(|v| self.check_live_access(id, &before).map(|()| v))
+            .and_then(|v| self.check_locks(id, &before).map(|()| v))
             .and_then(|v| self.check_finite_geometry(id, &before).map(|()| v))
             // Normalising is part of the command: a panic in it rolls the edit back too (#1085).
             .and_then(|v| {
@@ -310,6 +314,17 @@ impl Session {
             return Ok(());
         }
         Err(EngineError::Busy { cmd: id.to_string(), by: g.by.clone() })
+    }
+
+    /// An AI agent leaves locked layers alone ([`crate::changes::check_locks`]). A batch's steps
+    /// were each checked, and an undo or redo brings back what was there.
+    fn check_locks(&self, id: &str, before: &Option<(Arc<Document>, Vec<NodeId>, NodeId, u64)>) -> Result<()> {
+        let (Some(_), Some((bdoc, _, _, uid))) = (&self.agent, before) else { return Ok(()) };
+        let Some(ds) = self.docs.iter().find(|d| d.uid == *uid) else { return Ok(()) };
+        if Arc::ptr_eq(&ds.doc, bdoc) || matches!(id, "command.batch" | "edit.undo" | "edit.redo" | "file.revert" | "version.restore") {
+            return Ok(());
+        }
+        crate::changes::check_locks(id, bdoc, &ds.doc)
     }
 
     /// A version shown in place of the document is read-only: refuse an edit (it is rolled back).

@@ -153,6 +153,9 @@ pub struct DocState {
     rev_doc: std::sync::Weak<Document>,
     /// The last committed changes, oldest first (at most [`MAX_CHANGES`]).
     changes: std::collections::VecDeque<Change>,
+    /// The document at the revisions of `changes` and the one before them, oldest first: what
+    /// `doc.changes` compares. Versions share the layers they have in common.
+    states: std::collections::VecDeque<(u64, Arc<Document>)>,
     /// Who made the steps of the user's own undo and redo history in a live session, in the
     /// order of that history (which the session keeps; see [`Self::live_authors_sync`]).
     live_authors: (Vec<Option<String>>, Vec<Option<String>>),
@@ -236,6 +239,7 @@ impl DocState {
             checkpoint: None,
             saved_doc: doc.clone(),
             rev_doc: Arc::downgrade(&doc),
+            states: std::collections::VecDeque::from([(1, doc.clone())]),
             doc,
             selection: Vec::new(),
             page,
@@ -369,6 +373,7 @@ impl DocState {
         let counted = usize::try_from(self.doc_rev - mark.revision).unwrap_or(usize::MAX);
         self.changes.truncate(self.changes.len().saturating_sub(counted));
         self.doc_rev = mark.revision;
+        self.states.retain(|(r, _)| *r <= mark.revision);
         self.rev_doc = mark.doc;
     }
 
@@ -377,7 +382,32 @@ impl DocState {
     pub(crate) fn same_revision(&mut self, was_unrecorded: bool) {
         if !was_unrecorded {
             self.rev_doc = Arc::downgrade(self.document_itself());
+            self.remember_state();
         }
+    }
+
+    /// The document as it is now is what revision `doc_rev` is.
+    fn remember_state(&mut self) {
+        let now = (self.doc_rev, self.document_itself().clone());
+        self.states.retain(|(r, _)| *r < now.0);
+        while self.states.len() > MAX_CHANGES {
+            self.states.pop_front();
+        }
+        self.states.push_back(now);
+    }
+
+    /// The document at each revision from `from` to `to` that is still remembered.
+    pub(crate) fn states_between(&self, from: u64, to: u64) -> Vec<(u64, &Document)> {
+        let mut out: Vec<(u64, &Document)> = self.states.iter().filter(|(r, _)| (from..=to).contains(r)).map(|(r, d)| (*r, d.as_ref())).collect();
+        if to > self.doc_rev && self.unrecorded_change() {
+            out.push((self.doc_rev + 1, self.document_itself().as_ref()));
+        }
+        out
+    }
+
+    /// The agent that made the change to `revision` (`None`: the user, or not remembered).
+    pub(crate) fn author_of(&self, revision: u64) -> Option<String> {
+        self.changes.iter().find(|c| c.revision == revision).and_then(|c| c.author.clone())
     }
 
     /// Count a change nothing recorded, so the revision [`Self::doc_revision`] already reports for
@@ -411,6 +441,7 @@ impl DocState {
             self.changes.pop_front();
         }
         self.changes.push_back(Change { revision: self.doc_rev, label: label.to_string(), author: author.map(str::to_string), stepped });
+        self.remember_state();
     }
 
     /// A tab that takes this one's place (the file read again from disk) carries on its revisions:
@@ -418,6 +449,7 @@ impl DocState {
     pub(crate) fn continue_revisions(&mut self, old: &DocState, label: &str, author: Option<&str>) {
         self.doc_rev = old.doc_revision();
         self.changes = old.changes.clone();
+        self.states = old.states.clone();
         self.committed(label, author);
     }
 

@@ -163,7 +163,7 @@ reload from disk, a change from a live session; not reading, selecting or saving
 `ifRevision` in its `params`: the command runs only when the document it acts on is at that
 revision, and is otherwise refused without changing anything, with an error that says the expected
 and the actual revision and lists the changes made in between with their authors (`errorDetail`:
-`{"code": "conflict", "expected", "actual", "since": [{revision, label, author}], "document"}`).
+`{"code": "conflict", "expected", "actual", "since": [{revision, label, author}], "layers": [{id, name, change, fields, by}], "document"}`).
 The steps of a `command.batch` are checked against the revision the batch started from.
 `ui.pointer`, `ui.key` and `ui.type` take `ifRevision` too, beside their other params (not in a
 `params` object): the gesture, key or text is refused before it does anything (nothing moves,

@@ -613,6 +613,7 @@ limits a person and an agent designing and verifying a prototype together. Hours
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-23 | patch | M12.60: agents and people in one file: a refused stale change names the layers and properties changed since, `doc.changes` gives their values, locked layers are refused to agents. Never had a row; no hours change |
 | 2026-12-22 | minor | F5 closed (M12.59): the design context is merged by entry and field in a live session, undo in it keeps what others wrote, and ids made at once stay apart; the row is gone |
 | 2026-12-22 | minor | F8 (M12.58): the panel says what every rule found, why it matters and what to do next in plain English and Vietnamese, with the rule's own words behind "details"; contrast that can't be measured says why (an image, a gradient, something in front…) in words and as a code; a person can try a screen at other widths from the panel. Hours 4–8 → 2–5 |
 | 2026-12-22 | minor | F2 and F10 (M12.57): the player and the simulator are compared on walks made from a seed, not only on written cases, which found a sixth difference (a layer that reacts to hovering, coming up under a resting pointer); the player leaves animations out when reduced motion is on; F10 2–4 h → 1–3 h |

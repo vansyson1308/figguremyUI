@@ -395,6 +395,13 @@ pub fn specs() -> Vec<CommandSpec> {
                 ))
             }
         ),
+        spec!(
+            "doc.changes",
+            "What changed",
+            "{since: revision, others?: false, offset?, limit?: 50 (at most 200)}  → {document, since, revision, changes: [{revision, label, author}], known, layers: [{id, name, type, screen?, change: added|removed|changed, by: [author], properties?: {property: {before, after}}}], total, nextOffset?, file: [part]}: what is different now from what the document was at revision `since` (from doc.list or a tool's result): the layers in file order, their properties as node.get names them, and who changed them (`user` or an agent); `others: true` leaves out what only you changed. `file`: the parts beside the layers that differ (styles, variables, design.brief…). `known: false`: that revision is no longer remembered (the last 200 are)",
+            false,
+            |s, p| crate::changes::run(s, p)
+        ),
         spec!("doc.home", "Home", "{}", false, |s, _| {
             s.request_ui("home", json!({}));
             ok()

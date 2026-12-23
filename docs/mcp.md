@@ -1587,21 +1587,46 @@ text is checked in the request that acts, headless and with an attached app whos
 says `canvasIfRevision`; an app from before that ignores `ifRevision` on its canvas methods, so for
 it the engine checks first, in a request of its own just before, which a change in between can
 slip past). When the document is at another revision the call
-changes nothing and fails with code `conflict`: `expected`, `actual`, and `since`, the changes made
-in between with who made each (the last 200 are remembered):
+changes nothing and fails with code `conflict`: `expected`, `actual`, `since`, the changes made
+in between with who made each (the last 200 are remembered), and `layers`, the layers that aren't as
+they were, with which of their properties differ and who changed them (at most 20; `moreLayers`
+says there are others):
 
 ```json
 {"error": {"code": "conflict", "command": "node.set", "expected": 7, "actual": 9,
            "since": [{"revision": 8, "label": "Move", "author": "user"},
                      {"revision": 9, "label": "Undo Rename", "author": "Cursor (agent)"}],
+           "layers": [{"id": 12, "name": "Consent", "change": "changed", "fields": ["characters"], "by": ["user"]}],
            "document": {"id": 3, "name": "Checkout", "revision": 9, "front": true},
            "message": "conflict: `node.set` expected revision 7 of \"Checkout\", but it is at revision 9: nothing was changed. Changed since: Move (user), Undo Rename (Cursor (agent)). Inspect the document again, then retry with ifRevision 9."}}
 ```
 
-Look at the document again, then repeat the call with `ifRevision: actual`. `ifRevision` is a
+Don't repeat the call as it was. Read what changed (`run_command doc.changes {since: expected}`),
+drop from your plan what the person has settled since, work out positions and sizes again from what
+is there now, and send what is left with `ifRevision: actual`. When you both changed the same
+property, theirs stands: say so and ask, don't write yours over it. `ifRevision` is a
 parameter of every engine command (`run_command {command, params: {…, ifRevision}}` works as well,
 also over the control channel and in `figguremyui-cli run`); the steps of a batch are checked against
 the revision the batch started from, so the same number goes on all of them.
+
+**What changed.** `run_command doc.changes {since, others?, offset?, limit?}` answers "what changed
+since I last looked?": the layers `added`, `removed` or `changed` since revision `since`, in file
+order, each with `properties: {name: {before, after}}`, the `screen` it is on and who changed it
+(`by`); `file`, the other parts of the file that differ (`styles`, `variables`, `design.decisions`…);
+and `changes`, the steps with their authors. `others: true` leaves out layers only you changed. A
+layer changed and changed back isn't listed. `known: false` means the revision is no longer
+remembered: read the document again.
+
+**Locked layers.** A layer a person locked, and everything in it, is not an agent's to change: a
+command or batch that would is refused with code `locked`, naming the layer (`node`), and nothing of
+it stays. Changes around it are fine, also when auto layout moves it along. Only when the person
+asks for the change, take the lock off (`node.set {props: {locked: false}}`, a step in the history
+under your name), change it, and lock it again; all three can be one batch.
+
+**What goes back and what doesn't.** A batch is all or nothing for the *document*: when a step fails,
+its layers, styles, variables, design context and history are as they were before the batch. It
+says nothing about the world outside: a file a step exported or saved, or a request it sent,
+stays done.
 
 **Whose step.** Each undo step remembers who made it: the agent (as its comments are signed,
 "Claude (agent)") or `user`. `inspect_document` lists them in `history.steps` (`[{label, author}]`,
@@ -1655,6 +1680,7 @@ undo or a discard refused), `by` (whose gesture made a call `busy`: `user` or an
 | `noSuchNode` | A layer id that doesn't exist in this document. |
 | `noDocument` | No document is open, or the one named (or the working document) is not open. |
 | `conflict` | `ifRevision` didn't match: somebody changed the document since. |
+| `locked` | An agent's change to a layer somebody locked, or to something in it: nothing was changed. `node` and `name` say which. |
 | `otherAuthor` | An undo or redo would take somebody else's step, or a revert, close, reload, branch or live-session command would throw away their unsaved work or undo history. |
 | `busy` | A person (or another agent) is in the middle of a gesture or text edit on this file: nothing was changed; try again shortly. |
 | `notAvailable` | The command can't run now (nothing selected, a read-only file, a version shown…). |
