@@ -128,10 +128,15 @@ fn tool(name: &str, title: &str, desc: &str, schema: Value, read_only: bool) -> 
     })
 }
 
+/// The views of `design_context`: each with the command that answers it.
+const CONTEXT_VIEWS: [(&str, &str); 4] =
+    [("waiting", "design.waiting"), ("reusable", "design.reusable"), ("changes", "doc.changes"), ("states", "proto.state.list")];
+
 /// Tool names, in `tools/list` order.
 pub const TOOL_NAMES: &[&str] = &[
     "get_capabilities",
     "use_document",
+    "get_guide",
     "list_commands",
     "run_command",
     "batch",
@@ -241,6 +246,19 @@ fn tools() -> Vec<Value> {
                 &["document"],
             ),
             false,
+        ),
+        tool(
+            "get_guide",
+            "Working methods",
+            "The working methods of this server, for a client that doesn't show MCP prompts (they are the same texts as prompts/get). Without `name`: the list, each with what it is for and its arguments. With `name`: that one in full, to follow step by step: design_from_brief, explore_alternatives, verify_prototype, critique_and_fix, hand_over and others.",
+            obj(
+                json!({
+                    "name": string("The guide, e.g. \"critique_and_fix\""),
+                    "arguments": {"type": "object", "description": "Its arguments, as the list names them (text)", "additionalProperties": true},
+                }),
+                &[],
+            ),
+            true,
         ),
         tool(
             "list_commands",
@@ -398,8 +416,21 @@ fn tools() -> Vec<Value> {
         tool(
             "design_context",
             "Design context",
-            "Why the working document is the way it is, as JSON (engine `design.get`). `brief`: who it is for, who asks for it, what they need to get done, where, within which limits and how success would be noticed; every field is optional and none is ever final. `stage`: exploring | converging | ready, which decides the check rules that run. `assumptions`: what the design takes to be true without knowing; each stays `untested` until a person records evidence. `decisions`: a choice and its reasons; `proposed` when an agent recorded it, `accepted` only by a person. `scenarios`: stored walks through the prototype with what must hold along the way, each with its author (run them with run_scenarios). `endStates`: frames where a flow may end on purpose; one an agent declared is `proposed` and counts only once a person accepts it. `findings`: problems on record; kind `check` was measured by a rule and is settled by running the rule again, `judgement` is somebody's opinion and `feedback` is what a person said, and those two are settled only by a person; `source` says whose it is and `recordedBy` who wrote it down when that is somebody else. `alternatives`: sets of variants kept beside their source, their constraints stated first; a person chooses, and an agent's choice is a proposal. The brief's `required`: what the design must show (consent, permissions, prices, legal text), each with the screens it must be on and the layers that are it; context.requiredMissing looks for them. `states`: the states screens are declared to have where time passes (firstUse, empty, loading, error, returning, success, other), each with what shows it (`shownBy`); run_command proto.state.list says which are designed and reachable and which scenarios show them. `missingLinks`: records that point at layers which no longer exist. Read it before designing and before reporting. Change it with run_command: design.brief.set, design.required.add, design.required.set, design.stage.set, design.assumption.add, design.decision.add, design.finding.add, design.finding.address, design.finding.recheck, design.alternative.create, design.alternative.update, design.alternative.compare, proto.scenario.add, proto.scenario.set, proto.endState.set, proto.state.set (list_commands {filter: \"design.\"} and {filter: \"proto.\"} give the parameters). What an agent records is a proposal: the engine refuses an agent that accepts its own decision, end state, declared state, required element or choice, marks an assumption supported or refuted, accepts, verifies or removes what a person must settle, or changes what a person wrote or settled (a person's scenario, an assumption a person gave evidence for, a finding a person accepted or verified).",
-            empty(),
+            "Why the working document is the way it is, as JSON (engine `design.get`). `brief`: who it is for, who asks for it, what they need to get done, where, within which limits and how success would be noticed; every field is optional and none is ever final. `stage`: exploring | converging | ready, which decides the check rules that run. `assumptions`: what the design takes to be true without knowing; each stays `untested` until a person records evidence. `decisions`: a choice and its reasons; `proposed` when an agent recorded it, `accepted` only by a person. `scenarios`: stored walks through the prototype with what must hold along the way, each with its author (run them with run_scenarios). `endStates`: frames where a flow may end on purpose; one an agent declared is `proposed` and counts only once a person accepts it. `findings`: problems on record; kind `check` was measured by a rule and is settled by running the rule again, `judgement` is somebody's opinion and `feedback` is what a person said, and those two are settled only by a person; `source` says whose it is and `recordedBy` who wrote it down when that is somebody else. `alternatives`: sets of variants kept beside their source, their constraints stated first; a person chooses, and an agent's choice is a proposal. The brief's `required`: what the design must show (consent, permissions, prices, legal text), each with the screens it must be on and the layers that are it; context.requiredMissing looks for them. `states`: the states screens are declared to have where time passes (firstUse, empty, loading, error, returning, success, other), each with what shows it (`shownBy`); run_command proto.state.list says which are designed and reachable and which scenarios show them. `missingLinks`: records that point at layers which no longer exist. Read it before designing and before reporting. Change it with run_command: design.brief.set, design.required.add, design.required.set, design.stage.set, design.assumption.add, design.decision.add, design.finding.add, design.finding.address, design.finding.recheck, design.alternative.create, design.alternative.update, design.alternative.compare, proto.scenario.add, proto.scenario.set, proto.endState.set, proto.state.set (list_commands {filter: \"design.\"} and {filter: \"proto.\"} give the parameters). What an agent records is a proposal: the engine refuses an agent that accepts its own decision, end state, declared state, required element or choice, marks an assumption supported or refuted, accepts, verifies or removes what a person must settle, or changes what a person wrote or settled (a person's scenario, an assumption a person gave evidence for, a finding a person accepted or verified). On a big file ask for a part with `view` instead of all of it.",
+            obj(
+                json!({
+                    "view": {"type": "string", "enum": CONTEXT_VIEWS.iter().map(|(v, _)| *v).collect::<Vec<_>>(), "description": "One question, answered short, in pages: waiting (what only a person can settle: proposals, untested assumptions, open opinions; engine design.waiting) | reusable (the components, styles and variables here and how much each is used: look before making another; design.reusable) | changes (which layers and properties changed since revision `since`, by whom, with the values before and after; doc.changes) | states (which declared states of the screens are designed, reachable and shown by a scenario; proto.state.list). Default: the whole context"},
+                    "since": int("With view changes: the revision you last saw (every result names one)"),
+                    "frame": id_schema("With view states: only this screen's"),
+                    "missing": boolean("With view states: only those still to do (default false)"),
+                    "others": boolean("With view changes: leave out layers only you changed (default false)"),
+                    "kind": string("With view waiting: choice | decision | required | state | endState | assumption | review. With view reusable: component | style | variable"),
+                    "query": string("With view reusable: part of a name"),
+                    "limit": int("With `view`: entries in one answer (at most 200)"),
+                    "offset": int("With `view`: entries to skip (`nextOffset` of the answer before)"),
+                }),
+                &[],
+            ),
             true,
         ),
         tool(
@@ -411,6 +442,7 @@ fn tools() -> Vec<Value> {
                     "scope": ids_schema("Layers to check, each with everything inside it (default: the current page's top-level frames)"),
                     "rules": {"type": "array", "items": {"type": "string"}, "description": "Run exactly these rule ids, whatever the stage (the ids get_capabilities lists under `checks`; run_command design.check.rules says what each measures)"},
                     "record": boolean("Also store the findings in the document (default false: nothing is stored)"),
+                    "reproduce": string("A stored finding's id (\"F1\"): check nothing else, and answer the least it takes to see that one again (engine `design.finding.reproduce`): its layers, the rule on them alone, the fewest steps that still fail, and the call for a picture cut round it. Start a repair from this, not from the whole file"),
                 }),
                 &[],
             ),
@@ -420,7 +452,18 @@ fn tools() -> Vec<Value> {
             "check_prototype",
             "Check prototype flow",
             "Facts about a page's prototype as a graph, without playing or changing anything (engine `proto.check`). `prototyped`: whether the page is a prototype at all (it has a flow start, or a screen that leads somewhere). `starts`: the flow starts and the frames that interactions on other pages navigate to (`source`: flow | otherPage), or the first frame when there is neither (firstFrame). `screens`: each top-level frame with `reachable`, `endState`, `deadEnd`, whether it is a `component`, and its outgoing interactions `out` (from which layer, on which trigger, doing what, to where). `problems` ([{rule, severity, nodes, subject?, message, evidence, suggestion}]): an action whose target is missing, a screen with no way out that is not an accepted end, an overlay that cannot be closed, frames no start reaches, stored scenarios that fail and screens no scenario visits. `states`: the states declared for the page's screens, each with `designed`, `reachable`, `reachedBy` (flow | scenario) and `coveredBy` (the scenarios that show it). Every interaction counts as a possible step, so `reachable` means some interaction leads there, not that a person will find it. `ok` says only that these rules found no blocker and no major problem. Run it after wiring or changing interactions and after deleting frames, then run_scenarios. A screen a flow is meant to end on is declared with run_command proto.endState.set {id, reason}. From an agent that is a proposal and needs its reason: the screen stays a dead end (`endStateProposedBy` names the agent) until a person accepts it.",
-            obj(json!({"page": id_schema("The page to check: its id (default: the current page)")}), &[]),
+            obj(
+                json!({
+                    "page": id_schema("The page to check: its id (default: the current page)"),
+                    "reach": id_schema("Ask instead whether a person can get to this layer and use it (engine `proto.reach`): the shortest walk from the start that ends where a pointer reaches it, leaving out moves a pointer can't make, or the nearest one with what is in the way. `everything` false under `looked` means it stopped before trying everything, so `reached: false` is no proof"),
+                    "gesture": string("With `reach`: click (default), hover, press, mouseEnter, mouseLeave, mouseDown or mouseUp"),
+                    "start": id_schema("With `reach`: the frame to start on (default: the first flow)"),
+                    "as": {"type": "object", "description": "With `reach`: at another width or with other texts, on a copy: {width?, text?: long | enlarged | …}, a cell of stress_prototype", "properties": {"width": {}, "text": {}}},
+                    "viewport": viewport_schema(),
+                    "maxSteps": int("With `reach`: the longest walk to try, 0 to 12 (default 6)"),
+                }),
+                &[],
+            ),
             true,
         ),
         tool(
@@ -1044,9 +1087,10 @@ fn run_tool(b: &mut dyn Backend, name: &str, a: &Map<String, Value>, ctx: &mut C
         "select" => select(b, a, ctx),
         "export" => export(b, a),
         "screenshot" => screenshot(b, a),
-        "design_context" => Ok(exec(b, "design.get", json!({})).map(|v| ToolResult::json(&v))?),
+        "get_guide" => get_guide(a),
+        "design_context" => design_context(b, a),
         "check_design" => check_design(b, a, ctx),
-        "check_prototype" => Ok(exec(b, "proto.check", passed(a, &["page"])).map(|v| ToolResult::json(&v))?),
+        "check_prototype" => check_prototype(b, a),
         "simulate_prototype" => simulate_prototype(b, a),
         "run_scenarios" => Ok(exec(b, "proto.scenario.run", passed(a, &["id", "hitTest", "viewport"])).map(|v| ToolResult::json(&v))?),
         "stress_prototype" => stress_prototype(b, a),
@@ -1981,7 +2025,68 @@ fn flag(a: &Map<String, Value>, k: &str) -> Result<bool, Failure> {
 /// `check_design`: the design measured by its rules (`design.check`, passed through). With
 /// `record` the findings are stored too, and the result says which (`recorded`) and gives them as
 /// stored (`stored`), each with the id the commands that settle a finding take.
+/// `get_guide`: the prompts, for a client that doesn't show them.
+fn get_guide(a: &Map<String, Value>) -> Outcome {
+    let Some(name) = a.get("name").filter(|v| !v.is_null()) else {
+        if a.get("arguments").is_some_and(|v| !v.is_null()) {
+            return Err(Failure::param("arguments", "`arguments` goes with `name`"));
+        }
+        return Ok(ToolResult::json(&json!({"guides": crate::prompts::list()["prompts"], "note": "get_guide {name, arguments?} gives one in full"})));
+    };
+    let name = name.as_str().ok_or_else(|| Failure::param("name", "`name` must be the name of a guide"))?;
+    let got = crate::prompts::get(name, a.get("arguments").unwrap_or(&Value::Null)).map_err(|e| Failure::param("name", e))?;
+    let text = got.pointer("/messages/0/content/text").cloned().unwrap_or_default();
+    Ok(ToolResult::json(&json!({"name": name, "text": text})))
+}
+
+/// `design_context`: all of it, or one of [`CONTEXT_VIEWS`].
+fn design_context(b: &mut dyn Backend, a: &Map<String, Value>) -> Outcome {
+    let known = || CONTEXT_VIEWS.iter().map(|(v, _)| *v).collect::<Vec<_>>().join(", ");
+    let Some(view) = a.get("view").filter(|v| !v.is_null()) else {
+        if let Some(k) = a.iter().find(|(_, v)| !v.is_null()).map(|(k, _)| k) {
+            return Err(Failure::param(k, format!("`{k}` goes with `view` ({})", known())));
+        }
+        return Ok(exec(b, "design.get", json!({})).map(|v| ToolResult::json(&v))?);
+    };
+    let command = CONTEXT_VIEWS.iter().find(|(v, _)| view.as_str() == Some(v));
+    let (view, command) = command.ok_or_else(|| Failure::param("view", format!("`view` must be one of {}", known())))?;
+    let takes: &[&str] = match *view {
+        "waiting" => &["kind", "limit", "offset"],
+        "reusable" => &["kind", "query", "limit", "offset"],
+        "states" => &["frame", "missing"],
+        _ => &["since", "others", "limit", "offset"],
+    };
+    if let Some(k) = a.iter().filter(|(k, v)| *k != "view" && !v.is_null()).map(|(k, _)| k).find(|k| !takes.contains(&k.as_str())) {
+        return Err(Failure::param(k, format!("view `{view}` doesn't take `{k}` (it takes {})", takes.join(", "))));
+    }
+    Ok(exec(b, command, passed(a, takes)).map(|v| ToolResult::json(&v))?)
+}
+
+/// `check_prototype`: the page's flow, or whether a person can get to one layer.
+fn check_prototype(b: &mut dyn Backend, a: &Map<String, Value>) -> Outcome {
+    let given = |k: &&str| a.get(*k).is_some_and(|v| !v.is_null());
+    let with_reach = ["gesture", "start", "as", "viewport", "maxSteps"];
+    let Some(target) = a.get("reach").filter(|v| !v.is_null()) else {
+        if let Some(k) = with_reach.iter().find(|k| given(k)) {
+            return Err(Failure::param(k, format!("`{k}` goes with `reach` (a layer id)")));
+        }
+        return Ok(exec(b, "proto.check", passed(a, &["page"])).map(|v| ToolResult::json(&v))?);
+    };
+    if given(&"page") {
+        return Err(Failure::param("page", "`page` checks a page's flow; `reach` starts from `start`"));
+    }
+    let mut params = passed(a, &with_reach);
+    params["target"] = target.clone();
+    Ok(exec(b, "proto.reach", params).map(|v| ToolResult::json(&v))?)
+}
+
 fn check_design(b: &mut dyn Backend, a: &Map<String, Value>, ctx: &mut Ctx) -> Outcome {
+    if let Some(id) = a.get("reproduce").filter(|v| !v.is_null()) {
+        if let Some(k) = ["scope", "rules", "record", IF_REVISION].iter().find(|k| a.get(**k).is_some_and(|v| !v.is_null())) {
+            return Err(Failure::param(k, format!("`reproduce` answers about one stored finding and changes nothing: leave out `{k}`")));
+        }
+        return Ok(exec(b, "design.finding.reproduce", json!({"id": id})).map(|v| ToolResult::json(&v))?);
+    }
     let params = passed(a, &["scope", "rules"]);
     if !flag(a, "record")? {
         if a.get(IF_REVISION).is_some_and(|v| !v.is_null()) {

@@ -27,6 +27,8 @@ mod end_state;
 mod flow;
 mod hit;
 mod parse;
+mod reach;
+pub(crate) mod reduce;
 mod run;
 pub use run::{KNOWN_DIFFERENCES, NOT_MODELLED};
 mod scenario;
@@ -111,7 +113,7 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "proto.state.list",
             "List screen states",
-            "{frame? (only this screen's)}  every declared state with what can be said about it → {states: [{frame, frameName, kind, name?, shownBy?, shownByName?, reason?, author, status, acceptedBy?, exists (the screen), designed (shownBy is given and what it names is there: a top-level frame, a layer in the screen, or an instance in the screen whose component set has the variant), notDesigned? (why not), reachable (a scenario shows it, or the flow reaches the top-level frame shownBy names), screenReachable? (true for a layer or a variant whose screen the flow reaches: not counted as reachable, since variables and bindings aren't followed), reachedBy: [scenario | flow (navigate and overlay actions reach the frame or overlay shownBy names) | screen (only the screen holding the layer or variant is reached)], coveredBy: [scenario ids whose headless run shows it, at the start or after a step that passed], editedBy? (who changed somebody else's declaration last)}], summary: {total, designed, reachable, proposed}}",
+            "{frame? (only this screen's), missing? (true: only those still to do: not designed, not reachable, or shown by no scenario)}  every declared state with what can be said about it → {states: [{frame, frameName, kind, name?, shownBy?, shownByName?, reason?, author, status, acceptedBy?, exists (the screen), designed (shownBy is given and what it names is there: a top-level frame, a layer in the screen, or an instance in the screen whose component set has the variant), notDesigned? (why not), reachable (a scenario shows it, or the flow reaches the top-level frame shownBy names), screenReachable? (true for a layer or a variant whose screen the flow reaches: not counted as reachable, since variables and bindings aren't followed), reachedBy: [scenario | flow (navigate and overlay actions reach the frame or overlay shownBy names) | screen (only the screen holding the layer or variant is reached)], coveredBy: [scenario ids whose headless run shows it, at the start or after a step that passed], editedBy? (who changed somebody else's declaration last)}], summary: {total, designed, reachable, proposed}}",
             false,
             states::list
         ),
@@ -138,6 +140,13 @@ pub fn specs() -> Vec<CommandSpec> {
             ),
             false,
             hit::hit_test
+        ),
+        spec!(
+            reach::CMD,
+            "Can a person reach this",
+            "{target (a layer id), gesture? (as a step's; default click), start? (a top-level frame; default: the first flow of the layer's page, else its first frame; never the selection), as? ({width?, text?}: on a copy whose screens are this wide or have these texts, a cell of proto.stress), viewport? ({width, height}: the screen that shows the prototype), maxSteps? (0–12, default 6)}  is there a walk from the start to a state where a pointer reaches the layer? Tries what each state reacts to (gestures, keys, waiting, a click outside), breadth first, on a copy, leaving out moves a pointer can't make → {reached, steps (the shortest walk, as proto.simulate, proto.snapshot and a scenario take steps; when not reached: to the nearest state), stepsTaken, hit (proto.hitTest's answer there: verdict, reason, blockers…), reactsOn? (the layer around `target` that reacts), why? (when not reached), looked: {states, moves, movesOutOfReach, maxSteps, everything (false: it stopped at maxSteps, 200 states or 1500 moves, so `reached: false` is no proof)}, simulated: true, notModelled, limits}. Typed text isn't tried",
+            false,
+            reach::reach
         ),
         spec!(
             "proto.scenario.add",

@@ -446,3 +446,18 @@ fn error_empty_doesnt_ask_about_a_frame_that_is_no_longer_a_screen() {
     assert_eq!(asked(&s), [format!("stateKinds:{list}")], "Later is inside Home now");
     assert!(found(s.doc().unwrap(), "states.notDesigned", &[]).iter().any(|f| f.evidence.contains("is no longer a screen")));
 }
+
+/// `missing` leaves only what is still to do; the summary stays about all of them.
+#[test]
+fn the_states_still_to_do_can_be_asked_for_alone() {
+    let (mut s, [home, list, oops, _, note, _]) = screens();
+    ex(&mut s, "proto.state.set", json!({"frame": home, "kind": "error", "shownBy": {"node": oops}}));
+    ex(&mut s, "proto.state.set", json!({"frame": list, "kind": "empty", "shownBy": {"node": note}}));
+    ex(&mut s, "proto.state.set", json!({"frame": list, "kind": "loading"}));
+    let fail = s.doc().unwrap().node(home).unwrap().children[1];
+    ex(&mut s, "proto.scenario.add", json!({"name": "Fails", "start": home, "steps": [{"click": fail}]}));
+    let r = ex(&mut s, "proto.state.list", json!({"missing": true}));
+    let kinds: Vec<&str> = r["states"].as_array().unwrap().iter().map(|v| v["kind"].as_str().unwrap()).collect();
+    assert_eq!((kinds, r["summary"]["total"].clone()), (vec!["empty", "loading"], json!(3)), "{r}");
+    assert!(err(&mut s, "proto.state.list", json!({"missing": "yes"})).contains("`missing`"));
+}

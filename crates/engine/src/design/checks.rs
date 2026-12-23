@@ -219,7 +219,7 @@ pub(crate) fn measured(doc: &Document, roots: &[NodeId]) -> Vec<Found> {
 }
 
 /// Whether layer `id` shows: it and everything around it is visible.
-fn shows(doc: &Document, id: NodeId) -> bool {
+pub(super) fn shows(doc: &Document, id: NodeId) -> bool {
     let visible = |i: NodeId| doc.node(i).is_some_and(|n| n.visible);
     visible(id) && doc.ancestors(id).into_iter().all(|a| visible(a) && !doc.node(a).is_some_and(figcraft_doc::Node::hides_contents))
 }

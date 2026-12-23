@@ -236,6 +236,11 @@ impl Sim {
         Some(s)
     }
 
+    /// Whether a hover or press is in effect, which the next step ends.
+    pub(crate) fn passing(&self) -> bool {
+        self.temp.is_some()
+    }
+
     /// The screen showing.
     pub fn screen(&self) -> NodeId {
         self.screen

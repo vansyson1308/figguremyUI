@@ -613,6 +613,7 @@ limits a person and an agent designing and verifying a prototype together. Hours
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-23 | patch | M12.61: short answers for agents (`design.reusable`, `design.waiting`, `proto.reach`, `design.finding.reproduce`, `get_guide`). Never had a row; no hours change |
 | 2026-12-23 | patch | M12.60: agents and people in one file: a refused stale change names the layers and properties changed since, `doc.changes` gives their values, locked layers are refused to agents. Never had a row; no hours change |
 | 2026-12-22 | minor | F5 closed (M12.59): the design context is merged by entry and field in a live session, undo in it keeps what others wrote, and ids made at once stay apart; the row is gone |
 | 2026-12-22 | minor | F8 (M12.58): the panel says what every rule found, why it matters and what to do next in plain English and Vietnamese, with the rule's own words behind "details"; contrast that can't be measured says why (an image, a gradient, something in front…) in words and as a code; a person can try a screen at other widths from the panel. Hours 4–8 → 2–5 |

@@ -499,6 +499,10 @@ pub(super) fn accept(s: &mut Session, p: &Value) -> Result<Value> {
 pub(super) fn list(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "proto.state.list";
     let frame = crate::params::opt_id(cmd, p, "frame")?;
+    let missing = match get(p, "missing") {
+        None => false,
+        Some(v) => v.as_bool().ok_or_else(|| bad(cmd, "`missing` must be true or false"))?,
+    };
     let doc = s.doc()?;
     let f = Facts::new(doc);
     let all = facts(&f);
@@ -517,6 +521,8 @@ pub(super) fn list(s: &mut Session, p: &Value) -> Result<Value> {
         "reachable": count(|v| v["reachable"] == json!(true)),
         "proposed": count(|v| v["status"] == json!("proposed")),
     });
+    let done = |v: &Value| v["designed"] == json!(true) && v["reachable"] == json!(true) && v["coveredBy"].as_array().is_some_and(|c| !c.is_empty());
+    let states: Vec<Value> = states.into_iter().filter(|v| !missing || !done(v)).collect();
     Ok(json!({"states": states, "summary": summary}))
 }
 

@@ -23,9 +23,12 @@ mod duplicates;
 mod findings;
 mod impact;
 mod input;
+mod reproduce;
 mod required;
+mod reuse;
 #[cfg(test)]
 mod tests;
+mod waiting;
 
 use crate::cmd::CommandSpec;
 
@@ -40,5 +43,8 @@ pub fn specs() -> Vec<CommandSpec> {
     all.extend(alternatives::specs());
     all.extend(impact::specs());
     all.extend(duplicates::specs());
+    all.extend(reuse::specs());
+    all.extend(waiting::specs());
+    all.extend(reproduce::specs());
     all
 }

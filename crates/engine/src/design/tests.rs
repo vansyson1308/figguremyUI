@@ -1,6 +1,7 @@
 //! Behaviour tests of the design context commands: each command's result, its errors (which
 //! name the parameter), one undo step that restores the file exactly, and the file format.
 
+mod affordances;
 mod alternatives;
 mod checks;
 mod context;
@@ -108,7 +109,7 @@ fn strings(v: &Value) -> Vec<String> {
 }
 
 /// Every `design.*` command with whether it is an undo step: reading and checking never are.
-const COMMANDS: [(&str, bool); 36] = [
+const COMMANDS: [(&str, bool); 39] = [
     ("design.get", false),
     ("design.forNode", false),
     ("design.brief.set", true),
@@ -145,6 +146,9 @@ const COMMANDS: [(&str, bool); 36] = [
     ("design.duplicates", false),
     ("design.consolidate.preview", false),
     ("design.consolidate", true),
+    ("design.reusable", false),
+    ("design.waiting", false),
+    ("design.finding.reproduce", false),
 ];
 
 #[test]

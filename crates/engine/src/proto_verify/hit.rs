@@ -39,7 +39,7 @@ fn number(cmd: &str, key: &str, o: &Map<String, Value>, field: &str) -> Result<f
 }
 
 /// `viewport: {width, height}`, as large as a prototype's custom screen may be.
-fn viewport(cmd: &str, p: &Value) -> Result<Option<(f64, f64)>> {
+pub(super) fn viewport(cmd: &str, p: &Value) -> Result<Option<(f64, f64)>> {
     let Some(v) = get(p, "viewport") else { return Ok(None) };
     let o = object(cmd, "viewport", v, &["width", "height"])?;
     let side = |field: &str| {

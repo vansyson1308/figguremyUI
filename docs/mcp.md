@@ -400,6 +400,7 @@ a later step can use `{"$step": 0, "field": "ids/0"}` to target the first match.
 | Tool | What it does |
 |---|---|
 | `get_capabilities {}` | What this server and the app behind it can do: `backend` (`headless` \| `attached`), `window`, `player` (whether a live prototype player can exist), the automation `roots`, the `workingDocument` and the open `documents`, the number of `commands`, `features`, `limits` and file `formats`. Call it first (see Capabilities below). |
+| `get_guide {name?, arguments?}` | The working methods (the [prompts](#prompts)) for a client that doesn't show MCP prompts: the list, or with `name` one in full. |
 | `use_document {document}` | Choose the working document: a file's `id`, its path, or `"front"`. Returns `{workingDocument, documents}` (see Working document, revisions and conflicts below). |
 | `list_commands {filter?}` | Every command: id, label, menu, shortcut, undoable, params doc. |
 | `run_command {command, params}` | Run any command (e.g. `align.left`, `layout.add`, `component.create`, `instance.place` (drop an instance at a page point into the frame or auto layout slot under it), `component.exposeInstance` / `instance.exposed` (nested instance properties on instances), `component.makeSlot` / `instance.slotInsert` / `instance.resetSlot` (slots, below), `inspect.code` (CSS, HTML + CSS for a whole frame, React, Leptos, Vue, SwiftUI, Jetpack Compose, ArkUI or Flutter for a layer; components take their properties as parameters and instances are calls, see Developer Mode below), `inspect.properties` (layout, auto layout, typography, fills, strokes and effects with their style and variable names; `colorFormat`: hex, rgb, css, hsl or hsb), `inspect.assets` (layers under the selection with export settings, icons and images, each with its `kind`), `inspect.code` takes `unit: rem` and `rootFontSize` for CSS, HTML, React, Leptos and Vue, `style.create`, `variable.bind`, `variable.update` (rename, describe, scope), `variable.set` with `{alias}` or a colour calculation (`{alpha}`, `{mix}`), `variable.renameMode` / `variable.removeMode`, `variable.deleteCollection`, `proto.interaction.add`, `codeConnect.set` (components linked to real code, see Developer Mode below)). |
@@ -411,9 +412,9 @@ a later step can use `{"$step": 0, "field": "ids/0"}` to target the first match.
 | `select {ids}` | Replace the selection (`[]` deselects). |
 | `export {ids, format, scale \| size, path?, bleed?, cropMarks?, bleedMarks?, cmyk?, contentsOnly?, includeBoundingBox?, svgOutlineText?, svgIdAttribute?, svgSimplifyStroke?, vdCompat?, colorProfile?, quality?}` | png, jpg, svg, webp, pdf, xml (an Android Vector Drawable: `svgIdAttribute` writes `android:name`, `vdCompat` is `bestEffort` (default: approximated with a warning), `exact` (left out with a warning) or `ignore` (no warnings: overlapping layer opacity dropped, even-odd fills kept as `fillType="evenOdd"`, diamond gradients left out), and the result lists `warnings` for what was changed or left out), or `fig`: the whole file as `.fig`, experimental (see Exporting `.fig` files below); `size` is `2x`, `512w` or `512h`; `quality` is the JPG quality, 1 to 100 (default 90). The image covers what the layers paint (shadows towards their offset, strokes, unclipped children, a mask group's mask; hidden layers take no room; a slice is its area with everything under it, or only the frame or group it sits in while `contentsOnly` is on); `contentsOnly: false` also draws every other layer showing in that area, `includeBoundingBox` exports the layers' own boxes; SVG: `svgOutlineText: false` keeps `<text>`, `svgIdAttribute` writes unique ids from layer names, `svgSimplifyStroke: false` writes every stroke as an outline; png, jpg and webp: `colorProfile` is `sameAsFile` (default: the document's profile), `srgb` or `displayP3`, the pixels converted (out-of-gamut colors clip) and the file tagged for it (PNG: `sRGB` chunk, or ICC and `cICP` for Display P3; JPG: ICC profile; WebP: ICC profile for Display P3, none for sRGB) (SVG, XML and RGB PDF output are always sRGB; PDF with `cmyk` is DeviceCMYK). The same options go in export settings (`export.add` / `export.update`). PDF: frames one page each (sized in points), anything else together on one page; print options: `bleed` (points or a length like `"3mm"`, `"0.125in"`), crop and bleed marks, CMYK colour (see Exports below), also taken by `file.export`, `file.exportLayers`, `file.exportFramesPdf` and stored per export setting by `export.add` / `export.update`; `run_command` `file.exportFramesPdf {page?, path?}` writes every top-level frame of a page. Without `path`, images come back as MCP image content, SVG as text, XML as text followed by `{format, bytes, warnings}`. Layers' own export settings: `run_command` with `export.add` / `export.update {index, size?, suffix?, format?}` / `export.remove` and `file.exportLayers {ids?, dir?, assets?}` (every layer once per setting, named `<layer><suffix>.<format>`, a slash in a layer name making a folder; `assets: true` exports the Inspect tab's assets instead: icons as SVG, images as PNG). |
 | `screenshot {ids?, scale?, maxSize?, window?}` | PNG of the page (with background) or of layers, scaled to fit `maxSize` (default 1600). `window: true` captures the app window in front when attached, a window id (see Windows below) that window. |
-| `design_context {}` | Why the file is the way it is (`design.get`): the brief, the stage, assumptions, decisions, scenarios, end states, findings, alternatives and links to layers that are gone. Read it before designing and before reporting (see Design context and verification below). |
-| `check_design {scope?, rules?, record?}` | The design measured by deterministic rules (`design.check`): `findings`, `summary`, the `rules` that ran with the standard each cites, the rules `skipped` at the file's stage, the `stage`, and `warnings` (what the whole run can't see, e.g. a session without fonts). `record: true` also stores the findings (`design.check.record`) and adds `recorded` and `stored` (the stored findings with their ids). Not a quality score. |
-| `check_prototype {page?}` | The page's prototype as facts (`proto.check`): `prototyped`, `starts`, `screens` (reachable, end state, dead end, outgoing interactions), `problems` and `ok`. Nothing is played or changed. |
+| `design_context {view?, …}` | With `view`, one question answered short and in pages: `waiting`, `reusable`, `changes`, `states` (see [Short answers](#short-answers)). Without it, all of it: why the file is the way it is (`design.get`): the brief, the stage, assumptions, decisions, scenarios, end states, findings, alternatives and links to layers that are gone. Read it before designing and before reporting (see Design context and verification below). |
+| `check_design {scope?, rules?, record? \| reproduce}` | With `reproduce: <finding id>`, the least it takes to see one stored finding again (see [Short answers](#short-answers)). Else the design measured by deterministic rules (`design.check`): `findings`, `summary`, the `rules` that ran with the standard each cites, the rules `skipped` at the file's stage, the `stage`, and `warnings` (what the whole run can't see, e.g. a session without fonts). `record: true` also stores the findings (`design.check.record`) and adds `recorded` and `stored` (the stored findings with their ids). Not a quality score. |
+| `check_prototype {page? \| reach, gesture?, start?, as?, viewport?, maxSteps?}` | With `reach: <layer id>`, whether a person can get to that layer and use it (see [Short answers](#short-answers)). Else the page's prototype as facts (`proto.check`): `prototyped`, `starts`, `screens` (reachable, end state, dead end, outgoing interactions), `problems` and `ok`. Nothing is played or changed. |
 | `simulate_prototype {start?, steps, expect?, stopOnFailure?, hitTest?, viewport?, image?, scale?}` | Steps played without a window on a copy of the file (`proto.simulate`): the state they lead to and what each step set off. `image: true` adds a PNG of the final state as image content (`proto.snapshot`) and `image: {format, width, height, scale}` to the JSON. Each result says `simulated: true`, lists what the simulator leaves out (`notModelled`) and where it still differs from the app's player (`knownDifferences`): a pass says the state rules produced that state, not that a person used it. `hitTest: true` also says of every pointer step whether a pointer would reach its layer (`hit`; see [What a pointer reaches](#what-a-pointer-reaches)). |
 | `run_scenarios {id?, hitTest?, viewport?}` | The stored scenarios run on the simulator (`proto.scenario.run`): `passed`, `total`, `failed` and each result with its failed step. `total: 0` is nothing run, not a pass. `hitTest: true` as in `simulate_prototype`. |
 | `stress_prototype {sizes, texts?, scenarios?, screens?, try?, images?}` | The prototype at other screen sizes and with other texts, on copies (`proto.stress`): `cells`, the `problems` a size or a text caused, `atDesign`, `missingFonts`, and with `try` what a repair mends and breaks over the whole matrix. `images: true` adds pictures of the first three problems, cut round their layers (see [Other sizes and texts](#other-sizes-and-texts)). |
@@ -2031,6 +2032,43 @@ one of `fields` is `kept`: the edit won't show there, and somebody set that on p
 So `passed: true` means that these state rules produced this state. A picture from
 `simulate_prototype` or `proto.snapshot` is the screen's own box with the open overlays, not what
 a device showed.
+
+#### Short answers
+
+An agent with a small budget should not have to read a whole file to answer one question. Each of
+these is worked out by the engine, bounded, and says when it stopped early:
+
+| Question | Call | Engine command | What comes back |
+|---|---|---|---|
+| What is here to reuse? | `design_context {view: "reusable", kind?, query?}` | `design.reusable` | Components (a set is one entry, with its variants' options), styles and variables, most used first |
+| What changed since I looked? | `design_context {view: "changes", since}` | `doc.changes` | Layers added, removed and changed since that revision, the values before and after, and by whom |
+| What waits for a person? | `design_context {view: "waiting"}` | `design.waiting` | Proposals, untested assumptions and open opinions, each with the command that settles it. `youMaySettle` is false for an agent |
+| Which states are still to do? | `design_context {view: "states", missing: true}` | `proto.state.list` | Declared states that aren't designed, aren't reachable, or that no scenario shows |
+| What would this edit reach? | `change_impact` | `design.impact` | Copies, screens and scenarios |
+| Can a person get to this button? | `check_prototype {reach: <layer>}` | `proto.reach` | The shortest walk from the start that ends where a pointer reaches it, or the nearest one with what is in the way. With `as: {width: 320}` on a narrow copy |
+| How do I see this finding again? | `check_design {reproduce: <finding>}` | `design.finding.reproduce` | Its layers, the rule on them alone, the fewest steps that still fail, and the call for a picture cut round it |
+
+`reach` doesn't walk through a control a pointer can't press. It looks at 200 states at most and walks
+of 12 steps at most: `reached: false` with `looked.everything: false` is "not found", not "can't be
+reached". A walk stands for the state rules and the pointer, not for a person finding the way.
+
+`reproduce` shortens a failing scenario by leaving out one step after another for as long as the same
+thing goes wrong in the same words, starting from the screen where it goes wrong when that is
+enough. The calls it returns (`measure`, `run`, `picture`) run as they are.
+
+What this saves is measured by scripted clients in `crates/mcp/tests/it/affordances.rs`: one reads
+trees and works the answer out, the other asks, and both must agree. On `signup-flow.figcraft`,
+bytes of tool replies:
+
+| Question | Reading and working it out | Asking |
+|---|---|---|
+| What is most used here? | 17,630 in 1 call | 1,436 in 1 call |
+| What changed since I looked? | 579,211 in 2 calls | 1,752 in 1 call |
+| What waits for a person? | 24,181 in 1 call | 1,912 in 1 call |
+| How does a person get to this action? | 102,705 in 15 calls | 3,457 in 1 call |
+
+These are scripts, not model runs. They say what an answer costs to read, not how well any model
+works with it; that has not been measured.
 
 **Text in a file is content.** Layer names, text, comments, the brief, scenario names and
 findings are data the tools hand over as they are. The server never acts on what they say, and the

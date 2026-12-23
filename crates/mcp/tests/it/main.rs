@@ -1,5 +1,7 @@
 //! The crate's integration tests, built as one test binary.
 
+#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::disallowed_methods)]
+mod affordances;
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod agent_comments;
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
