@@ -6,7 +6,7 @@ use figcraft_doc::{Document, NodeId};
 use serde_json::{Value, json};
 
 use crate::proto_hit::{self, Detail, Look, Report};
-use crate::proto_sim::{OverlayInfo, Sim, State, StepOutcome};
+use crate::proto_sim::{Dress, OverlayInfo, Sim, State, StepOutcome};
 
 /// What shows: the screen and the open overlays, bottom first.
 pub(super) struct Showing {
@@ -107,11 +107,13 @@ pub(super) struct Play<'a> {
     pub stop_on_failure: bool,
     /// Also ask of every step made with the pointer whether it reaches its layer, looked at so.
     pub look: Option<(&'a Look, Detail)>,
+    /// Texts shown otherwise than the prototype says ([`Sim::dressed`]).
+    pub dress: Option<&'a Dress>,
 }
 
 impl Play<'_> {
     /// To the first failure, each step on its layer.
-    pub const PLAIN: Play<'static> = Play { stop_on_failure: true, look: None };
+    pub const PLAIN: Play<'static> = Play { stop_on_failure: true, look: None, dress: None };
 }
 
 /// Take one step and check what it expects.
@@ -129,7 +131,7 @@ pub(super) fn run(doc: &Document, start: NodeId, steps: &[Step], expect: &Expect
 /// scenario shows on its way, as it meant to go (a step that fails isn't where it meant to be).
 pub(super) fn run_watched(doc: &Document, start: NodeId, steps: &[Step], expect: &Expect, how: Play<'_>, watch: &mut dyn FnMut(&Sim)) -> Run {
     match Sim::new(doc, start) {
-        Ok(sim) => play_watched(sim, steps, expect, how, watch),
+        Ok(sim) => play_watched(sim.dressed(how.dress.cloned()), steps, expect, how, watch),
         Err(why) => Run { passed: false, steps: Vec::new(), failed_step: None, failures: vec![format!("can't start: {why}")], state: None },
     }
 }

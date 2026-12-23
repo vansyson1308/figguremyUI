@@ -28,16 +28,22 @@ fn found(list: &Value) -> Vec<(String, Vec<u64>)> {
 fn the_examples_hold_at_other_sizes_and_with_other_texts() {
     let phones = json!([320, 360, 390, 430, {"width": 320, "height": 568}]);
     let all = json!(["asIs", "long", "bigNumbers", "unbroken", "enlarged"]);
+    // A count read from across the room is 176 px tall: "0888", three digits more than any set of
+    // repetitions, can't stay on one line of a phone. Seen and left as it is.
+    let far_count = ("text.brokenWord".to_string(), vec![10, 11, 12, 13, 14]);
     for (file, sizes, texts, cells) in [
         ("signup-flow", phones.clone(), all.clone(), 25),
         ("bike-repair-booking", phones.clone(), all.clone(), 25),
-        ("swim-signup-directions", phones, all, 25),
+        ("swim-signup-directions", phones.clone(), all.clone(), 25),
+        ("gym-for-everyone", phones, all, 25),
         ("pantry-dashboard", json!([360, 768, 1024, 1440]), json!(["asIs", "long", "bigNumbers", "unbroken", "empty", "enlarged"]), 24),
     ] {
         let mut c = open(file);
         let r = c.ok("stress_prototype", json!({"sizes": sizes, "texts": texts, "images": true}));
-        assert_eq!(found(&r["problems"]), [], "{file}: {}", r["problems"]);
-        assert_eq!((&r["atDesign"], &r["images"], &r["missingFonts"]), (&json!([]), &json!([]), &json!([])), "{file}");
+        let known = if file == "gym-for-everyone" { std::slice::from_ref(&far_count) } else { &[] };
+        assert_eq!(found(&r["problems"]), known, "{file}: {}", r["problems"]);
+        assert_eq!((&r["atDesign"], &r["missingFonts"]), (&json!([]), &json!([])), "{file}");
+        assert_eq!(r["images"].as_array().unwrap().len(), known.len(), "a picture of each problem: {file}");
         let list = r["cells"].as_array().unwrap();
         assert_eq!(list.len(), cells, "{file}");
         for cell in list {

@@ -134,15 +134,35 @@ fn texts_their_own_frames_cut_apart_dont_overlap() {
     assert!(rules.contains(&"text.clipped".to_string()) && !rules.contains(&"text.overlap".to_string()), "{rules:?}");
 }
 
+/// Words that come from variables (a file in two languages, a name typed earlier) are changed as
+/// they show; what reads the variable goes on with the prototype's own value.
 #[test]
-fn texts_a_variable_decides_are_left_and_counted() {
-    let Booking { mut s, name, .. } = booking();
+fn texts_a_variable_decides_are_changed_where_they_show_only() {
+    let Booking { mut s, screen, button, .. } = booking();
     ex(&mut s, "variable.createCollection", json!({"name": "Nội dung"}));
-    let v = ex(&mut s, "variable.create", json!({"collection": "Nội dung", "name": "dịch vụ", "type": "string", "value": "Thay lốp"}));
-    ex(&mut s, "variable.bind", json!({"ids": [name], "field": "characters", "variable": v["id"]}));
-    let r = ex(&mut s, "proto.stress", json!({"sizes": [390], "texts": ["long", "enlarged", "empty", "bigNumbers", "unbroken"]}));
-    let left: Vec<Value> = r["cells"].as_array().unwrap().iter().map(|c| c.get("textsLeft").cloned().unwrap_or_default()).collect();
-    assert_eq!(left, [json!(1), Value::Null, json!(1), Value::Null, json!(1)], "{r}");
+    ex(&mut s, "variable.create", json!({"collection": "Nội dung", "name": "ngày", "type": "string", "value": "Thứ Năm"}));
+    let chip = json!({"x": 20, "y": 200, "width": 80, "height": 40, "parent": screen, "name": "Ngày", "props": {"clip": true}});
+    let chip = id(&ex(&mut s, "frame.create", chip));
+    let label = id(&ex(&mut s, "text.create", json!({"text": "?", "x": 4, "y": 10, "parent": chip, "props": {"fontSize": 14}})));
+    ex(&mut s, "variable.bind", json!({"ids": [label], "field": "characters", "variable": "ngày"}));
+    let ok = json!([{"expression": "ngày == \"Thứ Năm\"", "actions": [{"type": "setVariable", "variable": "ngày", "value": "Thứ Sáu"}]}]);
+    let pick = json!({"id": chip, "trigger": {"type": "onClick"}, "action": {"type": "conditional", "blocks": ok}});
+    ex(&mut s, "proto.interaction.add", pick);
+    let steps = json!([{"click": chip, "expect": {"text": [{"node": label, "equals": "Thứ Sáu"}]}}, {"click": button}]);
+    ex(&mut s, "proto.scenario.add", json!({"name": "Chọn ngày", "start": screen, "steps": steps}));
+    let before = file(&s);
+    let r = ex(&mut s, "proto.stress", json!({"sizes": [390], "texts": ["asIs", "long", "empty", "unbroken"], "scenarios": ["S2"]}));
+    let cut = |p: &(String, Vec<NodeId>, Vec<u64>)| p.0 == "text.clipped" && p.1 == [label];
+    let found: Vec<Vec<u64>> = list(&r["problems"]).iter().filter(|p| cut(p)).map(|p| p.2.clone()).collect();
+    assert_eq!(found, [[1]], "the longer day is cut off by its chip: {r}");
+    let failed: Vec<&Value> = r["cells"].as_array().unwrap().iter().map(|c| &c["scenarios"]["failed"]).collect();
+    assert_eq!(failed, [0, 0, 0, 0], "the condition and the scenario read the variable: {r}");
+    assert_eq!(file(&s), before);
+    // The picture of the cell shows the longer text too.
+    let shot = |s: &mut Session, text: &str| {
+        ex(s, "proto.snapshot", json!({"start": screen, "around": label, "as": {"width": 390, "text": text}}))["width"].clone()
+    };
+    assert!(shot(&mut s, "long").as_f64() > shot(&mut s, "asIs").as_f64());
 }
 
 /// The picture of a cell is as wide as the cell, and the file isn't.

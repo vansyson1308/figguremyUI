@@ -224,7 +224,7 @@ pub(super) fn run_stored(s: &mut Session, p: &Value) -> Result<Value> {
         None => doc.design.scenarios.iter().collect(),
     };
     let look = super::hit::option(cmd, p)?;
-    let how = Play { stop_on_failure: true, look: look.as_ref().map(|l| (l, Detail::Full)) };
+    let how = Play { stop_on_failure: true, look: look.as_ref().map(|l| (l, Detail::Full)), ..Play::PLAIN };
     let runs: Vec<Run> = chosen.iter().map(|sc| play(doc, sc, how)).collect();
     let mut failed = 0;
     let results: Vec<Value> = chosen

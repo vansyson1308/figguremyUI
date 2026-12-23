@@ -5,7 +5,7 @@
     python3 examples/build/build_examples.py --cli ... --out /tmp/x --only pantry-dashboard
 
 Each example is one function below (`signup_flow`, `pantry_dashboard`, `bike_repair_booking`,
-`swim_signup_directions`) that
+`swim_signup_directions`, `gym_for_everyone`) that
 starts `figguremyui-cli --no-system-fonts mcp` (built-in fonts only, so the layout is the same on
 every machine), builds the file with `run_command`, `batch`, `create_node` and `set_properties` as
 an AI agent would, checks it, and saves it. The same binary gives the same bytes: nothing here
@@ -430,12 +430,13 @@ def make_button(b, x, y, width=342, name="Button", hug=False):
     return s, v
 
 
-def make_text_button(b, x, y):
+def make_text_button(b, x, y, wraps=False):
     """Text button: a link-like action with a 44 px tall target. No left padding, so its text lines
-    up with the text above and below it."""
+    up with the text above and below it. `wraps`: a copy that fills its column puts a long or
+    enlarged label on more lines."""
     f = b.frame(name="Text button", layout="horizontal", padding=[12, 12, 12, 0], w=80, h=44, x=x, y=y,
-                align="center", cross="center", sizing=("hug", "hug"), extra={"minHeight": 44, "minWidth": 44})
-    b.text(f, "Action", "Label", "accent", name="label")
+                align="min" if wraps else "center", cross="center", sizing=("hug", "hug"), extra={"minHeight": 44, "minWidth": 44})
+    b.text(f, "Action", "Label", "accent", name="label", fill_width=wraps)
     return b.m.run("component.create", {"ids": [f]})["id"]
 
 
@@ -2016,6 +2017,484 @@ def swim_signup_directions(b):
 
 
 # ---------------------------------------------------------------------------------------------
+# 5. Gym for Everyone: learn a movement, train away from the phone, rest, see what was counted
+# ---------------------------------------------------------------------------------------------
+
+# Every word is a variable with a value per language, so the language is a mode of one collection
+# and stays chosen wherever the flow goes. (name, Vietnamese, English)
+GYM_WORDS = [
+    ("lang_vi", "Tiếng Việt", "Tiếng Việt"),
+    ("lang_en", "English", "English"),
+    ("back", "‹ Quay lại", "‹ Back"),
+    ("learn_title", "Tập tại nhà", "Train at home"),
+    ("learn_pick", "Chọn động tác", "Pick a movement"),
+    ("squat", "Ngồi xổm", "Squat"),
+    ("push", "Đẩy tường", "Wall push-up"),
+    ("squat_why", "Tập đùi và hông, giúp đứng lên ngồi xuống nhẹ hơn.", "Works thighs and hips, for getting up and down with less effort."),
+    ("push_why", "Tập ngực và tay mà không phải nằm xuống sàn.", "Works chest and arms without lying on the floor."),
+    ("squat_cue", "Đẩy hông ra sau", "Hips back"),
+    ("push_cue", "Giữ lưng thẳng", "Back straight"),
+    ("squat_see", "Đặt điện thoại cách 2–3 mét, để camera thấy từ đầu đến chân.", "Put the phone 2–3 metres away, so the camera sees you from head to feet."),
+    ("push_see", "Đặt điện thoại bên cạnh, cách 2 mét, để camera thấy cả người và tường.", "Put the phone to your side, 2 metres away, so the camera sees you and the wall."),
+    ("pose_start", "Bắt đầu", "Start"),
+    ("pose_end", "Hạ xuống", "Lower"),
+    ("why", "Để làm gì", "What it is for"),
+    ("use_camera", "Tập với camera", "Train with the camera"),
+    ("use_hand", "Tập không camera, tự đếm", "Train without it, count myself"),
+    ("camera_title", "Đặt điện thoại", "Place the phone"),
+    ("camera_light", "Chọn chỗ đủ sáng, không có người đi qua phía sau.", "Pick a well-lit spot with nobody passing behind you."),
+    ("camera_ask", "Cho phép dùng camera để đếm?", "Allow the camera to count?"),
+    ("camera_ask_why", "Camera chỉ dùng để đếm số lần. Đây là bản mẫu: không có hình nào được quay.", "The camera only counts repetitions. This is a prototype: nothing is filmed."),
+    ("allow", "Cho phép", "Allow"),
+    ("decline", "Không cho phép", "Don't allow"),
+    ("declined", "Camera đang tắt. Bạn vẫn tập được và tự đếm bằng nút +1.", "The camera is off. You can still train, and count with the +1 button."),
+    ("ask_again", "Hỏi lại về camera", "Ask about the camera again"),
+    ("set_word", "Hiệp", "Set"),
+    ("of_word", "trên", "of"),
+    ("reps", "lần", "reps"),
+    ("seen", "Camera đang đếm", "The camera is counting"),
+    ("paused", "Đang tạm dừng", "Paused"),
+    ("lost", "Không thấy bạn", "Can't see you"),
+    ("lost_cue", "Lùi lại một bước", "Take a step back"),
+    ("lost_why", "Đã ngừng đếm, không đoán.", "Counting stopped. No guessing."),
+    ("you_count", "Bạn tự đếm", "You are counting"),
+    ("sim_tap", "Mô phỏng: chạm vào số để giả làm một lần tập.", "Simulated: tap the number to stand in for one repetition."),
+    ("pause", "Tạm dừng", "Pause"),
+    ("resume", "Tập tiếp", "Resume"),
+    ("stop", "Kết thúc", "End"),
+    ("im_back", "Tôi đã quay lại", "I'm back"),
+    ("count_myself", "Để tôi tự đếm", "I'll count myself"),
+    ("set_done", "Xong hiệp này", "Finish this set"),
+    ("rest_title", "Nghỉ", "Rest"),
+    ("rest_sim", "Mô phỏng: đồng hồ không chạy.", "Simulated: the clock doesn't run."),
+    ("seconds", "giây", "seconds"),
+    ("more_rest", "Thêm 15 giây", "15 more seconds"),
+    ("next_set", "Hiệp tới tập bao nhiêu lần?", "How many in the next set?"),
+    ("easier", "Nhẹ hơn · 3", "Easier · 3"),
+    ("same", "Như cũ · 5", "Same · 5"),
+    ("harder", "Khó hơn · 7", "Harder · 7"),
+    ("next", "Tập hiệp tới", "Start the next set"),
+    ("end_here", "Kết thúc buổi tập", "End the session"),
+    ("sum_title", "Buổi tập của bạn", "Your session"),
+    ("sum_sim", "Số liệu mô phỏng", "Simulated numbers"),
+    ("counted", "Đã đếm", "Counted"),
+    ("counted_camera", "Camera đếm", "By the camera"),
+    ("counted_hand", "Bạn tự đếm", "By you"),
+    ("looked_at", "Đã xem dáng", "Form looked at"),
+    ("assessed_n", "Lần camera thấy rõ cả người", "Reps the camera saw in full"),
+    ("unknown", "Không biết", "Not known"),
+    ("unknown_gaps", "Lần camera mất dấu bạn", "Times the camera lost you"),
+    ("unknown_body", "Bạn thấy mệt, đau hay dễ chịu: camera không biết được. Chỉ bạn biết.", "Whether it felt hard, sore or fine: the camera can't know. Only you do."),
+    ("not_done", "Chưa muốn dừng? Tập tiếp", "Not done yet? Keep going"),
+    ("again", "Tập lại từ đầu", "Start over"),
+]
+
+
+def gym_figure(b, parent, name, limbs, head, w=128, h=168, props=()):
+    """A person seen from the side, drawn from round-ended strokes: `limbs` are paths, `head` the
+    centre of a circle; `props` are the still things around them (a wall)."""
+    f = b.frame(parent, name, w=w, h=h)
+    round_line = {"fill": "none", "strokeCap": "round", "strokeJoin": "round"}
+    for d in props:
+        b.node("vector", f, "surroundings", dict(round_line, stroke={"$var": "Theme/border"}, strokeWeight=6), path=d, x=0, y=0)
+    for part, color, weight, d in limbs:
+        b.node("vector", f, part, dict(round_line, stroke={"$var": "Theme/" + color}, strokeWeight=weight), path=d, x=0, y=0)
+    b.node("ellipse", f, "head", {"fill": {"$var": "Theme/figure"}}, x=head[0] - 13, y=head[1] - 13, width=26, height=26)
+    return f
+
+
+def gym_for_everyone(b):
+    m = b.m
+    m.run("page.rename", {"name": "Training flow"})
+    b.setup_theme()
+    # Read from across the room: a count, a cue and labels far larger than anything held in hand.
+    for name, size, style, lh in (("Far count", 176, "Bold", 176), ("Far cue", 36, "Bold", 44), ("Far label", 24, "Bold", 32),
+                                  ("Near count", 64, "Bold", 72)):
+        b.styles[name] = m.run("style.create", {"type": "text", "name": name, "value": {
+            "fontFamily": FONT, "fontStyle": style, "fontSize": size, "lineHeight": lh}})["id"]
+
+    m.call("batch", {"label": "Words in two languages", "commands": [
+        {"command": "variable.createCollection", "params": {"name": "Words", "modes": ["Tiếng Việt", "English"]}}] + [
+        {"command": "variable.create", "params": {"collection": "Words", "name": n, "type": "string",
+                                                  "values": {"Tiếng Việt": vi, "English": en}}} for n, vi, en in GYM_WORDS]})
+
+    def per_movement(name, kind, squat, push):
+        return {"command": "variable.create", "params": {"collection": "Movement", "name": name, "type": kind,
+                                                         "values": {"Squat": squat, "Wall push-up": push}}}
+
+    m.call("batch", {"label": "What differs between the movements", "commands": [
+        {"command": "variable.createCollection", "params": {"name": "Movement", "modes": ["Squat", "Wall push-up"]}}] + [
+        per_movement(n, "string", {"alias": "Words/squat" + tail}, {"alias": "Words/push" + tail})
+        for n, tail in (("name", ""), ("purpose", "_why"), ("cue", "_cue"), ("camera", "_see"))] + [
+        per_movement("is_squat", "boolean", True, False), per_movement("is_push", "boolean", False, True)]})
+    b.collection("Session", [
+        ("count", "number", 0), ("target", "number", 5), ("set", "number", 1), ("rest", "number", 45),
+        ("by_camera", "number", 0), ("by_hand", "number", 0), ("assessed", "number", 0), ("gaps", "number", 0),
+        ("asking", "boolean", True), ("camera_off", "boolean", False),
+        ("counting", "boolean", True), ("paused", "boolean", False), ("lost", "boolean", False), ("manual", "boolean", False),
+        ("with_camera", "boolean", True),
+        ("sel_vi", "string", "Yes"), ("sel_en", "string", "No"), ("sel_squat", "string", "Yes"), ("sel_push", "string", "No"),
+        ("sel_easier", "string", "No"), ("sel_same", "string", "Yes"), ("sel_harder", "string", "No"),
+    ])
+    m.run("proto.settings", {"device": "iPhone 16"})
+
+    button, _ = make_button(b, 0, 1000)
+    text_button = make_text_button(b, 1240, 1000, wraps=True)
+    chip, _ = make_chip(b, 1240, 1120, width=104)
+
+    def make_far_button(kind, fill, color, stroke=None):
+        def build(vname, cx, cy):
+            f = b.frame(name=vname, layout="horizontal", padding=[20, 16, 20, 16], fill=fill, stroke=stroke, radius=20, w=342, h=88,
+                        x=cx, y=cy, align="center", cross="center", sizing=("fixed", "hug"), extra={"minHeight": 88})
+            b.text(f, "Button", "Far label", color, name="label", align="center", fill_width=True)
+            return f
+        return ("Kind=" + kind, build)
+
+    far_button, _ = b.variant_set("Far button", 0, 1120, [
+        make_far_button("Main", "night_accent", "night"), make_far_button("Quiet", "night", "night_text", "night_muted")])
+
+    W, H = 390, 844
+    xs = [0, 470, 940, 1410, 1880]
+
+    def screen(name, x, fill="surface", padding=(56, 24, 32, 24), gap=24):
+        return b.frame(name=name, layout="vertical", gap=gap, padding=list(padding), fill=fill, w=W, h=H, x=x, y=0,
+                       align="spaceBetween", clip=True, extra={"overflow": "vertical"})
+
+    def column(parent, name, gap=16, **kw):
+        return b.frame(parent, name, layout="vertical", gap=gap, sizing=("fill", "hug"), **kw)
+
+    def word(parent, key, style="Body", color="text", name=None, align=None, collection="Words", shown=None):
+        first = dict((n, vi) for n, vi, _ in GYM_WORDS)
+        start = first.get(key) or first[{"name": "squat", "purpose": "squat_why", "cue": "squat_cue", "camera": "squat_see"}[key]]
+        t = b.text(parent, start, style, color, name=name or key, fill_width=True, align=align)
+        b.bind(t, "characters", "%s/%s" % (collection, key))
+        if shown:
+            b.bind(t, "visible", shown)
+        return t
+
+    def number(parent, var, style, color="text", name=None, **kw):
+        t = b.text(parent, "0", style, color, name=name or var, **kw)
+        b.bind(t, "characters", "Session/" + var)
+        return t
+
+    def labelled(component, parent, key, name, sizing=("fill", "hug"), props=None, shown=None):
+        i = b.instance(component, parent, name=name, sizing=sizing, props=props)
+        b.bind(b.child(i, "label"), "characters", "Words/" + key)
+        if shown:
+            b.bind(i, "visible", shown)
+        return i
+
+    def choices(parent, name, options):
+        """Chips where one is chosen: [(word, name, the variable that says it is)]."""
+        row = b.frame(parent, name, layout="horizontal", gap=8, wrap=True, cross_gap=8, sizing=("fill", "hug"))
+        out = []
+        for key, cname, var in options:
+            i = labelled(chip, row, key, cname, sizing=("hug", "hug"))
+            b.bind(i, "componentProperties/Selected", "Session/" + var)
+            out.append(i)
+        return out
+
+    def figures(parent, name, scale_words=True):
+        """Both movements, start and end pose side by side; the chosen one shows."""
+        for var, title, poses in (
+            ("is_squat", "Squat", (
+                ("start", [("leg", "figure", 14, "M52 92 L54 124 L52 156 L68 156"), ("body", "figure", 16, "M52 48 L52 92"),
+                           ("arm", "accent", 10, "M52 54 L56 84")], (54, 24), ()),
+                ("end", [("leg", "figure", 14, "M30 110 L66 122 L50 156 L66 156"), ("body", "figure", 16, "M56 72 L30 110"),
+                         ("arm", "accent", 10, "M57 76 L98 74")], (66, 50), ()))),
+            ("is_push", "Wall push-up", (
+                ("start", [("leg", "figure", 14, "M34 156 L20 156 L42 100"), ("body", "figure", 16, "M42 100 L62 52"),
+                           ("arm", "accent", 10, "M62 58 L108 58")], (72, 28), ("M118 8 L118 160",)),
+                ("end", [("leg", "figure", 14, "M34 156 L20 156 L56 102"), ("body", "figure", 16, "M56 102 L84 58"),
+                         ("arm", "accent", 10, "M84 64 L78 92 L108 66")], (96, 36), ("M118 8 L118 160",))))):
+            row = b.frame(parent, "%s %s" % (name, title), layout="horizontal", gap=16, padding=[16, 16, 12, 16], fill="accent_soft",
+                          radius=16, sizing=("fill", "hug"), align="center", cross="center", extra={})
+            for pose, limbs, head, props in poses:
+                col = b.frame(row, "%s pose" % pose, layout="vertical", gap=4, cross="center", sizing=("fill", "hug"))
+                gym_figure(b, col, "%s, %s" % (title, pose), limbs, head, props=props)
+                word(col, "pose_" + pose, "Label", "text", align="center")
+            b.bind(row, "visible", "Movement/" + var)
+
+    # -- Learn: held in the hand
+    learn = screen("Learn", xs[0], gap=16)
+    lbody = column(learn, "Content", gap=16)
+    lang_vi, lang_en = choices(lbody, "Language", [("lang_vi", "Tiếng Việt", "sel_vi"), ("lang_en", "English", "sel_en")])
+    word(lbody, "learn_title", "Title", name="Title")
+    pick = column(lbody, "Pick a movement", gap=8)
+    word(pick, "learn_pick", "Label", name="Label")
+    pick_squat, pick_push = choices(pick, "Movements", [("squat", "Squat", "sel_squat"), ("push", "Wall push-up", "sel_push")])
+    figures(lbody, "Figure")
+    about = column(lbody, "About", gap=4)
+    name_learn = word(about, "name", "Heading", name="Movement", collection="Movement")
+    purpose = word(about, "purpose", name="Purpose", collection="Movement")
+    needs = word(about, "camera", "Body", "muted", name="Camera needs", collection="Movement")
+    lfoot = column(learn, "Footer", gap=8)
+    go_camera = labelled(button, lfoot, "use_camera", "Train with the camera")
+    go_hand = labelled(text_button, lfoot, "use_hand", "Train without the camera", sizing=("fill", "hug"))
+
+    # -- Camera: still in the hand, about to be put down
+    camera = screen("Camera", xs[1])
+    cbody = column(camera, "Content")
+    camera_back = labelled(text_button, cbody, "back", "Back", sizing=("fill", "hug"))
+    word(cbody, "camera_title", "Title", name="Title")
+    name_camera = word(cbody, "name", "Label", "muted", name="Movement", collection="Movement")
+    word(cbody, "camera", name="Where to put it", collection="Movement")
+    word(cbody, "camera_light", name="Light")
+    ask = column(cbody, "Question", gap=8, padding=[16, 16, 16, 16], fill="accent_soft", radius=16)
+    word(ask, "camera_ask", "Heading", name="Question")
+    word(ask, "camera_ask_why", name="Why")
+    b.bind(ask, "visible", "Session/asking")
+    off = column(cbody, "Camera off", gap=8, padding=[16, 16, 16, 16], fill="warn_soft", radius=16)
+    off_text = word(off, "declined", "Body", "warn", name="Camera is off")
+    b.bind(off, "visible", "Session/camera_off")
+    cfoot = column(camera, "Footer", gap=8)
+    allow = labelled(button, cfoot, "allow", "Allow", shown="Session/asking")
+    decline = labelled(text_button, cfoot, "decline", "Don't allow", sizing=("fill", "hug"), shown="Session/asking")
+    hand_after = labelled(button, cfoot, "use_hand", "Count myself", shown="Session/camera_off")
+    ask_again = labelled(text_button, cfoot, "ask_again", "Ask again", sizing=("fill", "hug"), shown="Session/camera_off")
+
+    # -- Train: read from several metres away. One number, one cue, two big buttons.
+    train = screen("Train", xs[2], fill="night", padding=(56, 24, 24, 24), gap=16)
+    top = column(train, "Status", gap=4)
+    status = {}
+    for state, key, color in (("counting", "seen", "night_accent"), ("paused", "paused", "night_text"),
+                              ("lost", "lost", "night_warn"), ("manual", "you_count", "night_accent")):
+        status[state] = word(top, key, "Far label", color, name="Status " + state, align="center", shown="Session/" + state)
+    set_row = b.frame(top, "Set", layout="horizontal", gap=8, align="center", cross="center", sizing=("fill", "hug"))
+    for part in ("set_word", None):
+        if part:
+            t = b.text(set_row, "Hiệp", "Heading", "night_muted", name="Set word")
+            b.bind(t, "characters", "Words/set_word")
+        else:
+            number(set_row, "set", "Heading", "night_muted", name="Set number")
+    middle = column(train, "Count and cue", gap=16)
+    tap = b.frame(middle, "Count", layout="vertical", gap=0, cross="center", sizing=("fill", "hug"))
+    count = number(tap, "count", "Far count", "night_text", name="Repetitions", fill_width=True, align="center")
+    goal = b.frame(tap, "Goal", layout="horizontal", gap=8, align="center", cross="center", sizing=("fill", "hug"))
+    for key, var in (("of_word", None), (None, "target"), ("reps", None)):
+        if key:
+            t = b.text(goal, "trên", "Far label", "night_muted", name=key)
+            b.bind(t, "characters", "Words/" + key)
+        else:
+            number(goal, var, "Far label", "night_muted", name="Target")
+    cue = word(middle, "cue", "Far cue", "night_accent", name="Cue", align="center", collection="Movement")
+    b.bind(cue, "visible", "Session/counting")
+    lost_cue = word(middle, "lost_cue", "Far cue", "night_warn", name="Cue when lost", align="center", shown="Session/lost")
+    lost_why = word(middle, "lost_why", "Heading", "night_text", name="Counting stopped", align="center", shown="Session/lost")
+    plus = b.instance(far_button, middle, name="Add one", sizing=("fill", "hug"), props={"Kind": "Main"})
+    b.override(plus, "label", "+1")
+    b.bind(plus, "visible", "Session/manual")
+    tfoot = column(train, "Controls", gap=12)
+    sim_note = word(tfoot, "sim_tap", "Caption", "night_muted", name="Simulated", align="center", shown="Session/counting")
+    pause = labelled(far_button, tfoot, "pause", "Pause", props={"Kind": "Main"}, shown="Session/counting")
+    resume = labelled(far_button, tfoot, "resume", "Resume", props={"Kind": "Main"}, shown="Session/paused")
+    im_back = labelled(far_button, tfoot, "im_back", "I'm back", props={"Kind": "Main"}, shown="Session/lost")
+    count_myself = labelled(far_button, tfoot, "count_myself", "Count myself", props={"Kind": "Quiet"}, shown="Session/lost")
+    set_done = labelled(far_button, tfoot, "set_done", "Finish set", props={"Kind": "Quiet"}, shown="Session/manual")
+    stop = labelled(far_button, tfoot, "stop", "End", props={"Kind": "Quiet"})
+
+    # -- Rest: the phone is in the hand again
+    rest = screen("Rest", xs[3])
+    rbody = column(rest, "Content", gap=24)
+    head = column(rbody, "Time left", gap=0)
+    word(head, "rest_title", "Title", name="Title")
+    left = b.frame(head, "Seconds", layout="horizontal", gap=8, cross="baseline", sizing=("fill", "hug"))
+    seconds = number(left, "rest", "Near count", name="Rest left")
+    t = b.text(left, "giây", "Heading", "muted", name="Unit")
+    b.bind(t, "characters", "Words/seconds")
+    word(head, "rest_sim", "Caption", "muted", name="Simulated")
+    more = labelled(text_button, head, "more_rest", "More rest", sizing=("fill", "hug"))
+    level = column(rbody, "Next set", gap=8)
+    word(level, "next_set", "Label", name="Label")
+    easier, same, harder = choices(level, "Levels", [("easier", "Easier", "sel_easier"), ("same", "Same", "sel_same"), ("harder", "Harder", "sel_harder")])
+    rfoot = column(rest, "Footer", gap=8)
+    next_set = labelled(button, rfoot, "next", "Start the next set")
+    end_here = labelled(text_button, rfoot, "end_here", "End the session", sizing=("fill", "hug"))
+
+    # -- Summary: what was counted, what was looked at and what nobody knows, never added up
+    summary = screen("Summary", xs[4])
+    sbody = column(summary, "Content")
+    word(sbody, "sum_title", "Title", name="Title")
+    pill = b.frame(sbody, "Simulated", layout="horizontal", padding=[4, 12, 4, 12], fill="warn_soft", radius=14, sizing=("hug", "hug"))
+    simulated = b.text(pill, "Số liệu mô phỏng", "Label", "warn", name="Simulated numbers")
+    b.bind(simulated, "characters", "Words/sum_sim")
+    name_summary = word(sbody, "name", "Heading", name="Movement", collection="Movement")
+
+    def group(key, fill, rows, note=None):
+        g = column(sbody, key, gap=8, padding=[12, 16, 12, 16], fill=fill, radius=12)
+        word(g, key, "Label", name="Label")
+        out = []
+        for rkey, var in rows:
+            row = b.frame(g, rkey, layout="horizontal", gap=12, cross="center", sizing=("fill", "hug"))
+            word(row, rkey, name="What")
+            out.append(number(row, var, "Heading", name="Number"))
+        if note:
+            word(g, note, "Body", "muted", name="Note")
+        return g, out
+
+    counted, (n_camera, n_hand) = group("counted", "canvas", [("counted_camera", "by_camera"), ("counted_hand", "by_hand")])
+    assessed, (n_assessed,) = group("looked_at", "canvas", [("assessed_n", "assessed")])
+    unknown, (n_gaps,) = group("unknown", "canvas", [("unknown_gaps", "gaps")], note="unknown_body")
+    sfoot = column(summary, "Footer", gap=8)
+    again = labelled(button, sfoot, "again", "Start over")
+    keep_going = labelled(text_button, sfoot, "not_done", "Keep going", sizing=("fill", "hug"))
+
+    # -- Interactions
+    S = lambda name, value: set_var("Session/" + name, value)
+    X = lambda name, expr: set_expr("Session/" + name, expr)
+
+    def mode(collection, name):
+        return {"type": "setVariableMode", "collection": collection, "mode": name}
+
+    def now(state):
+        """Train shows one of its four states."""
+        return [S(s, s == state) for s in ("counting", "paused", "lost", "manual")]
+
+    def one_of(prefix, chosen, every):
+        return [S(prefix + k, "Yes" if k == chosen else "No") for k in every]
+
+    for node, name, key in ((lang_vi, "Tiếng Việt", "vi"), (lang_en, "English", "en")):
+        b.on(node, "onClick", [mode("Words", name)] + one_of("sel_", key, ("vi", "en")))
+    for node, name, key in ((pick_squat, "Squat", "squat"), (pick_push, "Wall push-up", "push")):
+        b.on(node, "onClick", [mode("Movement", name)] + one_of("sel_", key, ("squat", "push")))
+    by_hand = [S("with_camera", False)] + now("manual") + [nav(train)]
+    b.on(go_camera, "onClick", nav(camera))
+    b.on(go_hand, "onClick", by_hand)
+    b.on(camera_back, "onClick", back())
+    b.on(allow, "onClick", [S("with_camera", True)] + now("counting") + [nav(train)])
+    b.on(decline, "onClick", [S("asking", False), S("camera_off", True)])
+    b.on(ask_again, "onClick", [S("asking", True), S("camera_off", False)])
+    b.on(hand_after, "onClick", by_hand)
+    # A tap on the number stands in for one repetition seen by the camera. The third of the first
+    # set is counted as the person walks out of view: from then on the camera sees nobody.
+    set_over = "count >= target"
+    b.on(tap, "onClick", when(("counting", [
+        X("count", "count + 1"), X("by_camera", "by_camera + 1"),
+        when(("count == 3 and set == 1 and gaps == 0", now("lost") + [X("gaps", "gaps + 1")]),
+             (None, [X("assessed", "assessed + 1"), when((set_over, [nav(rest)]))]))])))
+    b.on(plus, "onClick", [X("count", "count + 1"), X("by_hand", "by_hand + 1"), when((set_over, [nav(rest)]))])
+    b.on(pause, "onClick", now("paused"))
+    b.on(resume, "onClick", now("counting"))
+    b.on(im_back, "onClick", now("counting"))
+    b.on(count_myself, "onClick", [S("with_camera", False)] + now("manual"))
+    b.on(set_done, "onClick", nav(rest))
+    b.on(stop, "onClick", nav(summary))
+    b.on(more, "onClick", X("rest", "rest + 15"))
+    for node, key, reps in ((easier, "easier", 3), (same, "same", 5), (harder, "harder", 7)):
+        b.on(node, "onClick", [S("target", reps)] + one_of("sel_", key, ("easier", "same", "harder")))
+    b.on(next_set, "onClick", [S("count", 0), S("rest", 45), X("set", "set + 1"),
+                               when(("with_camera", now("counting")), (None, now("manual"))), nav(train)])
+    b.on(end_here, "onClick", nav(summary))
+    b.on(keep_going, "onClick", back())
+    fresh = [S(n, 0) for n in ("count", "by_camera", "by_hand", "assessed", "gaps")] + [S("set", 1), S("rest", 45), S("asking", True), S("camera_off", False)]
+    b.on(again, "onClick", fresh + [nav(learn)])
+    m.run("proto.flow.add", {"start": learn, "name": "Một buổi tập"})
+    b.end_state(summary, "The session is over: what was counted, looked at and not known is on the screen, and the person "
+                         "puts the phone away.")
+
+    # -- Scenarios
+    def rep(note=None, expect=None):
+        return click(tap, note or "One repetition (simulated: a tap on the number).", expect)
+
+    to_train = [click(go_camera, "Reads what the movement is for and taps “Tập với camera”.", {"screen": camera}),
+                click(allow, "Puts the phone 2–3 metres away and taps “Cho phép”.", {"screen": train, "visible": [pause, stop]})]
+    b.scenario("A whole session, with the camera losing sight once", learn,
+               "Someone trains across the room, steps out of view, comes back, rests longer, makes the next set harder, and "
+               "sees counted, looked-at and unknown apart.",
+               to_train + [rep(), rep(expect={"text": [{"node": count, "equals": "2"}]}),
+                           rep("The third repetition ends as they step out of view.",
+                               {"visible": [lost_cue, lost_why, im_back], "hidden": [cue, pause], "text": [{"node": count, "equals": "3"}]}),
+                           click(im_back, "Steps back into view: the count is where it stopped.",
+                                 {"visible": [cue, pause], "hidden": [lost_cue], "text": [{"node": count, "equals": "3"}]}),
+                           rep(), rep("The fifth repetition ends the set.", {"screen": rest}),
+                           click(more, "Still out of breath: 15 more seconds.", {"text": [{"node": seconds, "equals": "60"}]}),
+                           click(harder, "Wants seven next time.", {"variants": [{"instance": harder, "variant": "Yes"}, {"instance": same, "variant": "No"}]}),
+                           click(next_set, "Starts the next set.", {"screen": train, "text": [{"node": count, "equals": "0"}]}),
+                           rep(), click(stop, "Has had enough and taps “Kết thúc”.")],
+               {"screen": summary, "visible": [simulated],
+                "text": [{"node": n_camera, "equals": "6"}, {"node": n_hand, "equals": "0"}, {"node": n_assessed, "equals": "5"},
+                         {"node": n_gaps, "equals": "1"}]})
+    b.scenario("Camera declined, counted by hand to the end", learn,
+               "Someone who doesn't want the camera on still trains, counts with one big button and finishes.",
+               [click(go_camera, "Taps “Tập với camera” to see what it asks.", {"screen": camera}),
+                click(decline, "Taps “Không cho phép”.", {"screen": camera, "visible": [off_text, hand_after], "hidden": [allow]}),
+                click(hand_after, "Taps “Tập không camera, tự đếm”.", {"screen": train, "visible": [plus, set_done], "hidden": [pause, sim_note]})]
+               + [click(plus, "Counts one.") for _ in range(4)]
+               + [click(plus, "Counts the fifth: the set is done.", {"screen": rest}),
+                  click(end_here, "Ends after one set.")],
+               {"screen": summary, "text": [{"node": n_camera, "equals": "0"}, {"node": n_hand, "equals": "5"}, {"node": n_assessed, "equals": "0"}]})
+    b.scenario("Lost sight, then counted by hand", learn,
+               "Someone with no room to step back takes over the counting; the two counts stay apart.",
+               to_train + [rep(), rep(), rep("Steps out of view.", {"visible": [count_myself]}),
+                           click(count_myself, "Taps “Để tôi tự đếm”.", {"visible": [plus], "hidden": [lost_cue]}),
+                           click(plus, "Counts one."), click(set_done, "Stops at four and taps “Xong hiệp này”.", {"screen": rest}),
+                           click(end_here, "Ends the session.")],
+               {"screen": summary, "text": [{"node": n_camera, "equals": "3"}, {"node": n_hand, "equals": "1"}, {"node": n_gaps, "equals": "1"}]})
+    b.scenario("Pause and resume keep the count", learn,
+               "Someone whose doorbell rings pauses from the first big button they see and goes on where they were.",
+               to_train + [rep(), click(pause, "Taps “Tạm dừng”.", {"visible": [resume, stop], "hidden": [pause, cue]}),
+                           click(resume, "Taps “Tập tiếp”.", {"visible": [pause, cue], "text": [{"node": count, "equals": "1"}]}), rep()],
+               {"screen": train, "text": [{"node": count, "equals": "2"}]})
+    b.scenario("Ending by mistake is one tap away from going on", learn,
+               "Someone who hits “Kết thúc” by accident returns to the set with its count.",
+               to_train + [rep(), click(stop, "Taps “Kết thúc” by accident.", {"screen": summary}),
+                           click(keep_going, "Taps “Chưa muốn dừng? Tập tiếp”.")],
+               {"screen": train, "visible": [pause], "text": [{"node": count, "equals": "1"}]})
+    b.scenario("Language and movement stay chosen after going back", learn,
+               "An English speaker who picked wall push-ups goes to the camera step and back, and both choices are still there.",
+               [click(lang_en, "Taps “English”.", {"variants": [{"instance": lang_en, "variant": "Yes"}]}),
+                click(pick_push, "Taps “Wall push-up”.", {"text": [{"node": name_learn, "equals": "Wall push-up"}]}),
+                click(go_camera, "Taps “Train with the camera”.", {"screen": camera, "text": [{"node": name_camera, "equals": "Wall push-up"}]}),
+                click(camera_back, "Taps “‹ Back”.")],
+               {"screen": learn, "text": [{"node": name_learn, "equals": "Wall push-up"}],
+                "variants": [{"instance": lang_en, "variant": "Yes"}, {"instance": lang_vi, "variant": "No"},
+                             {"instance": pick_push, "variant": "Yes"}, {"instance": pick_squat, "variant": "No"}]})
+
+    # -- Design context
+    m.run("design.brief.set", {
+        "audience": "Adults who train alone at home without equipment or experience; most read Vietnamese, some prefer English.",
+        "sponsor": "Synthetic: this file tests a design tool. No product, clinic or gym stands behind it.",
+        "job": "Learn one movement, do a few sets without touching the phone, and know afterwards what was really counted.",
+        "context": "The phone is held while learning, stands several metres away while training, and is picked up again during rest.",
+        "content": "Two movements with a drawing of each, what they are for, where to put the phone, a count, a rest and a summary.",
+        "format": "A phone flow (390×844). A prototype: no camera runs, a tap on the number stands in for a repetition, the rest "
+                  "clock stands still, and every number is simulated.",
+        "tone": "Calm and plain. No praise for numbers, no medical claims.",
+        "constraints": ["Vietnamese first, English on request", "Readable from about three metres while training",
+                        "One cue at a time while training", "Never guess a repetition the camera didn't see",
+                        "No statement about health, injury or treatment"],
+        "success": ["Someone can pause and end a set without looking for the button",
+                    "Someone who declines the camera finishes a session",
+                    "Someone reading the summary can say which numbers the camera made and what nobody knows"],
+    })
+    b.assumption("A 176 px numeral and a 36 px cue can be read from about three metres. Not measured with people.", [count, cue])
+    b.assumption("One cue per movement helps more than three while someone is moving.", [cue, lost_cue])
+    b.assumption("People understand that “Không thấy bạn” is about the camera, not a mistake of theirs.", [status["lost"]])
+    b.decision(title="Training has its own density: one number, one cue, two buttons",
+               rationale="The phone stands metres away, so everything that can wait until rest is left out.",
+               rejected="The same layout as the other screens with a larger number (the cue and the buttons can't be read from there).",
+               links=[count, cue, pause, stop], wait=True)
+    b.decision(title="When the camera loses sight, counting stops and says so",
+               rationale="A guessed repetition can't be told from a counted one afterwards, so the summary would be wrong without saying it.",
+               rejected="Going on by rhythm; hiding the gap until the summary.",
+               links=[status["lost"], lost_cue, lost_why], wait=True)
+    b.decision(title="The summary keeps three groups apart and never adds them up",
+               rationale="A total would mix what the camera saw, what the person says and what nobody knows.",
+               rejected="One total with a percentage for form.",
+               links=[counted, assessed, unknown], wait=True)
+    b.state(camera, "error", {"node": off_text}, "The camera isn't allowed: training goes on, counted by hand.", name="Declined")
+    b.state(train, "error", {"node": lost_cue}, "The camera sees nobody: counting stops until they are back or count themselves.", name="Lost")
+    b.state(train, "other", {"node": resume}, "Paused: the count stays, nothing is added.", name="Paused")
+    b.state(train, "other", {"node": plus}, "Counted by hand, without the camera.", name="By hand")
+    b.required("A way to train without the camera, before it is asked for", [learn], [go_hand])
+    b.required("Pause and end, each on screen while training", [train], [pause, stop])
+    b.required("What the camera counted, apart from what the person counted", [summary], [n_camera, n_hand])
+    b.required("That the numbers are simulated", [summary], [simulated])
+    m.run("design.stage.set", {"stage": "converging"})
+    return {"screens": [learn, camera, train, rest, summary], "overlays": []}
+
+
+# ---------------------------------------------------------------------------------------------
 # Building, the maintainers' acceptance step, and checks
 # ---------------------------------------------------------------------------------------------
 
@@ -2025,7 +2504,15 @@ EXAMPLES = {
                                             "warn": "#8A4B00", "warn_soft": "#FFF1DC"}),
     "bike-repair-booking": (bike_repair_booking, {"accent": "#A34700", "accent_pressed": "#7F3700", "accent_soft": "#FFF1DC"}),
     "swim-signup-directions": (swim_signup_directions, {"accent": "#0B6E8A", "accent_pressed": "#08566C", "accent_soft": "#E3F2F7"}),
+    "gym-for-everyone": (gym_for_everyone, {"accent": "#4A3FA8", "accent_pressed": "#382F85", "accent_soft": "#ECEAF9", "figure": "#1B2430",
+                                            "warn": "#8A4B00", "warn_soft": "#FFF1DC",
+                                            "night": "#10131F", "night_text": "#FFFFFF", "night_muted": "#B7BDCB",
+                                            "night_accent": "#C9F26B", "night_warn": "#FFC46B"}),
 }
+
+# Nobody has reviewed these: what the agent proposed stays proposed, so `proto.check` reports the
+# end of the flow as a dead end until a person accepts it.
+WAITS_FOR_A_PERSON = {"gym-for-everyone"}
 
 
 def accept_as_maintainer(cli, path, end_states, decisions, states=(), required=()):
@@ -2119,8 +2606,9 @@ def main(argv=None):
     for name in sorted(EXAMPLES):
         if args.only and name != args.only:
             continue
+        accept = args.accept and name not in WAITS_FOR_A_PERSON
         try:
-            path, accepted, report = build(args.cli, args.out, name, args.accept, args.shots)
+            path, accepted, report = build(args.cli, args.out, name, accept, args.shots)
         except (BuildError, OSError) as e:
             print("error: %s: %s" % (name, e), file=sys.stderr)
             return 1
@@ -2137,8 +2625,8 @@ def main(argv=None):
         for f in report["findings"]:
             print("  finding: %s (%s) %s" % f)
             failed |= f[1] in ("blocker", "major")
-        failed |= args.accept and not report["flowOk"]
-        if not args.accept:
+        failed |= accept and not report["flowOk"]
+        if not accept:
             print("  left as proposals: the agent's end states and decisions; flow.deadEnd and the scenarios that "
                   "expect an end state fail until a person accepts them")
     if failed and args.accept:

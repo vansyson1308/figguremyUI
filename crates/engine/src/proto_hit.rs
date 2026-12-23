@@ -332,7 +332,7 @@ impl Stage {
         let laid = match device.filter(|_| settings.responsive) {
             // The prototype lays its frame out for the screen, as the player's copy does.
             Some(size) => {
-                let mut design = sim.design().clone();
+                let mut design = sim.dressed_design().into_owned();
                 sized(&mut design);
                 proto_view::lay_out(&design, screen, Some(size))
             }

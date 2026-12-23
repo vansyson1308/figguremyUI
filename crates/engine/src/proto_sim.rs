@@ -169,6 +169,10 @@ struct Temp {
     actions: Vec<figcraft_doc::proto::Action>,
 }
 
+/// How the texts a variable decides are shown instead ([`Sim::dressed`]): changes a copy of the
+/// document before it is laid out, and leaves the prototype's own values alone.
+pub(crate) type Dress = std::sync::Arc<dyn Fn(&mut Document) + Send + Sync>;
+
 /// A prototype being played headless.
 #[derive(Clone)]
 pub struct Sim {
@@ -189,6 +193,8 @@ pub struct Sim {
     /// A hover or press in effect: the next step reverts to it first, unless the step is a click
     /// on the hovered layer (see the module docs).
     temp: Option<Temp>,
+    /// Texts shown otherwise than the prototype says.
+    dress: Option<Dress>,
 }
 
 impl Sim {
@@ -209,9 +215,20 @@ impl Sim {
             sections: HashMap::new(),
             delays_fired: HashSet::new(),
             temp: None,
+            dress: None,
         };
         sim.relayout();
         Ok(sim)
+    }
+
+    /// The same prototype with some texts shown otherwise: conditions, what a scenario expects a
+    /// text to read and every variable keep the prototype's own values.
+    pub(crate) fn dressed(mut self, dress: Option<Dress>) -> Sim {
+        if dress.is_some() {
+            self.dress = dress;
+            self.relayout();
+        }
+        self
     }
 
     /// The document as it plays now: the copy with what the prototype changed.
@@ -220,9 +237,12 @@ impl Sim {
     }
 
     /// The document as designed, with what the prototype changed (before instances play their
-    /// variants' interactions).
-    pub(crate) fn design(&self) -> &Document {
-        &self.design
+    /// variants' interactions) and its texts as they are shown ([`dressed`](Self::dressed)).
+    pub(crate) fn dressed_design(&self) -> std::borrow::Cow<'_, Document> {
+        let Some(dress) = &self.dress else { return std::borrow::Cow::Borrowed(&self.design) };
+        let mut d = self.design.clone();
+        dress(&mut d);
+        std::borrow::Cow::Owned(d)
     }
 
     /// The prototype as it is when the viewer begins `action`, when that differs from now: a
@@ -279,7 +299,7 @@ impl Sim {
     /// `design` as it plays: instances play their variants' interactions and fixed layers sit on
     /// top (the player's `relayout`, without the resizing a device or responsive prototype does).
     fn relayout(&mut self) {
-        self.shown = crate::proto_view::lay_out(&self.design, self.screen, None);
+        self.shown = crate::proto_view::lay_out(&self.dressed_design(), self.screen, None);
     }
 
     /// After an action changed `design` (since `before`): text resizes, instances follow and auto

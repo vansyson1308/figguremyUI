@@ -613,6 +613,7 @@ limits a person and an agent designing and verifying a prototype together. Hours
 
 | Date | Change | Summary |
 |---|---|---|
+| 2026-12-23 | patch | M12.63: `proto.stress` changes texts bound to a variable too, found with a fifth example (`gym-for-everyone`). Found and not built: a scenario can't say that a step should do nothing (a tap while paused), so that has to be shown by the next step (F6) |
 | 2026-12-22 | minor | F7 (M12.62): the hand-over summary is built (`design.handover.get`), with evidence that keeps its kind and goes out of date; 13–27 h → 11–23 h |
 | 2026-12-23 | patch | M12.61: short answers for agents (`design.reusable`, `design.waiting`, `proto.reach`, `design.finding.reproduce`, `get_guide`). Never had a row; no hours change |
 | 2026-12-23 | patch | M12.60: agents and people in one file: a refused stale change names the layers and properties changed since, `doc.changes` gives their values, locked layers are refused to agents. Never had a row; no hours change |

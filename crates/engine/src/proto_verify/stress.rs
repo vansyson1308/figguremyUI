@@ -11,6 +11,7 @@
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::sync::Arc;
 
 use figcraft_doc::design::{Expect, Scenario, Severity, StepAction};
 use figcraft_doc::{Document, LetterSpacing, LineHeight, NodeId, NodeKind, TextData, TextStyle};
@@ -24,7 +25,7 @@ use crate::check::Found;
 use crate::error::{bad_param, prose};
 use crate::params::{f64_of, get, id_of};
 use crate::proto_hit::{Detail, Look, Verdict};
-use crate::proto_sim::Sim;
+use crate::proto_sim::{Dress, Sim};
 use crate::proto_view;
 use crate::{Result, Session, bad};
 
@@ -50,7 +51,7 @@ const ENLARGED: f64 = 2.0;
 const LIMITS: [&str; 5] = [
     "frames are resized as a responsive prototype resizes them (constraints and auto layout); how the design should change at another size is not known to it",
     "only what the scenarios show, or the screens asked for as they open, is looked at",
-    "texts bound to a variable keep the variable's value and are counted in `textsLeft`",
+    "texts bound to a variable are changed as they are shown: the variable, the conditions that read it and what a scenario expects a text to read keep the prototype's value",
     "steps are simulated and hit tests worked out from the layout; nobody watched the player, and no real device, browser or system text-size setting was used",
     "whether a layout reads well at a size is for a person to judge: look at the picture (proto.snapshot with `as`)",
 ];
@@ -96,6 +97,14 @@ struct Size {
 pub(crate) struct Case {
     size: Option<Size>,
     texts: Texts,
+}
+
+impl Case {
+    /// The texts a variable decides, changed as the copy shows them ([`Sim::dressed`]).
+    pub(crate) fn dress(&self) -> Option<Dress> {
+        let texts = self.texts.clone();
+        (texts != Texts::AsIs).then(|| -> Dress { Arc::new(move |doc| retext(doc, &texts, true)) })
+    }
 }
 
 fn shown(v: &Value) -> String {
@@ -171,26 +180,28 @@ fn bigger_number(text: &str) -> Option<String> {
     Some(format!("{}888{}", text.get(..end)?, text.get(end..)?))
 }
 
-/// The texts of `doc` changed as `texts` says, laid out again. How many it left alone because a
-/// variable decides them.
-fn retext(doc: &mut Document, texts: &Texts) -> usize {
+/// The texts of `doc` changed as `texts` says, laid out again: those a variable decides
+/// (`bound`, which are let go of it) or the others.
+fn retext(doc: &mut Document, texts: &Texts, bound: bool) {
     if *texts == Texts::AsIs {
-        return 0;
+        return;
     }
     let before = doc.clone();
-    let mut left = 0;
     let field = if *texts == Texts::Enlarged { "fontSize" } else { "characters" };
-    for n in before.nodes() {
+    let mut any = false;
+    for n in before.nodes().filter(|n| n.bound.contains_key(field) == bound) {
         let NodeKind::Text(t) = &n.kind else { continue };
         let Some(new) = changed(t, n.id, texts) else { continue };
-        if n.bound.contains_key(field) {
-            left += 1;
-        } else if let Some(NodeKind::Text(t)) = doc.node_mut(n.id).map(|n| &mut n.kind) {
+        let Some(n) = doc.node_mut(n.id) else { continue };
+        n.bound.remove(field);
+        if let NodeKind::Text(t) = &mut n.kind {
             *t = new;
+            any = true;
         }
     }
-    crate::normalize(doc, &before);
-    left
+    if any {
+        crate::normalize(doc, &before);
+    }
 }
 
 /// Everything about the size of the text, as zooming it does: a line height in px grows with it.
@@ -231,9 +242,10 @@ fn changed(t: &TextData, id: NodeId, texts: &Texts) -> Option<TextData> {
     Some(t)
 }
 
-/// Make `doc` the copy `case` asks for, with `frames` at its size; the texts left alone.
-fn become_case(doc: &mut Document, case: &Case, frames: &[NodeId]) -> usize {
-    let left = retext(doc, &case.texts);
+/// Make `doc` the copy `case` asks for, with `frames` at its size. The texts a variable decides
+/// are changed as the copy is played ([`Case::dress`]).
+fn become_case(doc: &mut Document, case: &Case, frames: &[NodeId]) {
+    retext(doc, &case.texts, false);
     if let Some(size) = case.size {
         for f in frames {
             if let Some(h) = doc.node(*f).map(|n| n.height) {
@@ -241,7 +253,6 @@ fn become_case(doc: &mut Document, case: &Case, frames: &[NodeId]) -> usize {
             }
         }
     }
-    left
 }
 
 /// [`become_case`] for a picture: the screens as wide as `start` take the size.
@@ -278,7 +289,6 @@ struct Problem {
 struct Seen {
     problems: BTreeMap<Key, Problem>,
     runs: Vec<Run>,
-    left: usize,
     /// The screens and overlays shown.
     frames: BTreeSet<NodeId>,
 }
@@ -406,13 +416,14 @@ fn overlapping(doc: &Document, root: NodeId) -> Vec<Found> {
 /// Look at `doc` as `case`: walk the plan through a copy and measure what shows on the way.
 fn look_at(doc: &Document, case: &Case, plan: &Plan<'_>) -> Seen {
     let mut copy = doc.clone();
-    let left = become_case(&mut copy, case, &plan.frames);
+    become_case(&mut copy, case, &plan.frames);
+    let dress = case.dress();
     let device = |start: NodeId| {
         let size = case.size?;
         let own = proto_view::page_settings(&copy, start).device().map(|d| d.height);
         size.height.or(own).map(|h| (size.width, h))
     };
-    let seen = RefCell::new(Seen { left, ..Seen::default() });
+    let seen = RefCell::new(Seen::default());
     let measured: RefCell<HashSet<String>> = RefCell::default();
     let measure = |sim: &Sim, scenario: Option<&str>, step: usize| {
         // Many scenarios begin alike: a state is measured once.
@@ -439,7 +450,7 @@ fn look_at(doc: &Document, case: &Case, plan: &Plan<'_>) -> Seen {
     for sc in &plan.scenarios {
         let look = Look { viewport: device(sc.start), scroll: None };
         let mut step = 0;
-        let how = Play { stop_on_failure: true, look: Some((&look, Detail::Quick)) };
+        let how = Play { stop_on_failure: true, look: Some((&look, Detail::Quick)), dress: dress.as_ref() };
         let run = run_watched(&copy, sc.start, &sc.steps, &sc.expect, how, &mut |sim| {
             measure(sim, Some(&sc.id), step);
             step += 1;
@@ -470,7 +481,7 @@ fn look_at(doc: &Document, case: &Case, plan: &Plan<'_>) -> Seen {
         out.runs.push(run);
     }
     for start in &plan.screens {
-        run_watched(&copy, *start, &[], &Expect::default(), Play::PLAIN, &mut |sim| measure(sim, None, 0));
+        run_watched(&copy, *start, &[], &Expect::default(), Play { dress: dress.as_ref(), ..Play::PLAIN }, &mut |sim| measure(sim, None, 0));
     }
     seen.into_inner()
 }
@@ -675,13 +686,8 @@ fn cell(index: usize, c: &Case, seen: &Seen, design: &Seen, own_width: f64) -> V
         "scenarios": {"run": seen.runs.len(), "failed": seen.runs.iter().filter(|r| !r.passed).count()},
         "pointerSteps": {"tested": hits.get("tested"), "contradicted": hits.get("contradicted"), "inconclusive": hits.get("inconclusive")},
     });
-    if let Some(o) = v.as_object_mut() {
-        if let Some(h) = c.size.and_then(|s| s.height) {
-            o.insert("height".into(), json!(h));
-        }
-        if seen.left > 0 {
-            o.insert("textsLeft".into(), json!(seen.left));
-        }
+    if let (Some(o), Some(h)) = (v.as_object_mut(), c.size.and_then(|s| s.height)) {
+        o.insert("height".into(), json!(h));
     }
     v
 }

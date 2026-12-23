@@ -1,6 +1,6 @@
 # Example prototypes
 
-Four example files show the prototype workflow end to end: screens built from components and
+Five example files show the prototype workflow end to end: screens built from components and
 variables, real states reached by interactions, stored scenarios that check them, and a design
 context (brief, assumptions, decisions) that explains them. They are original and their data is
 synthetic: the places, people, prices and stock figures are made up, there is no backend, and
@@ -11,6 +11,7 @@ nothing is sent anywhere.
 | `examples/signup-flow.figcraft` | "Lớp bơi cộng đồng: đăng ký", a sign-up for a ward's community swimming class (Vietnamese UI, phone, 390×844) | Welcome → Sign-up form → Verify code → Done |
 | `examples/pantry-dashboard.figcraft` | "Community pantry stock", a responsive stock dashboard for a neighbourhood food pantry (English, desktop frame designed at 1440×900) | Pantry dashboard, with the Sync toast and Item detail overlays |
 | `examples/bike-repair-booking.figcraft` | "Đặt lịch sửa xe đạp", booking a bike repair (Vietnamese titles, English secondary lines, phone, 390×844) | Choose service → Details → Confirm → Booked |
+| `examples/gym-for-everyone.figcraft` | "Tập tại nhà", learning a movement and training away from the phone (Vietnamese and English, phone, 390×844) | Learn → Camera → Train → Rest → Summary |
 | `examples/swim-signup-directions.figcraft` | Three directions for one task, holding a place in a swimming class (Vietnamese UI, phone, 390×844) | One page · Step by step · Schedule first, each → Done |
 
 Each of the first three also holds its components (below the screens; beside them in the dashboard, which grows
@@ -133,6 +134,41 @@ declared: nothing in this flow can have nothing to show, so at stage `ready` `st
 would ask that question of Confirm, on purpose, for a person to answer. Required element R1: the
 estimated price on the summary before booking, linked to the Value text of the
 estimated-price row on Confirm.
+
+### Gym for Everyone (`gym-for-everyone.figcraft`)
+
+Somebody learns a movement with the phone in the hand, puts it down and trains a few metres away,
+and picks it up again to rest. Everything about it is simulated and says so: no camera runs, a tap
+on the number stands in for a repetition, the rest clock stands still. It makes no statement about
+health. It was made to try the tools on something they were not written for, and showed that
+`proto.stress` left every word that comes from a variable as it was; those are changed too now.
+
+- **Learn** is read up close: a drawing of the start and end pose (drawn from strokes in the
+  builder), what the movement is for, where the phone has to stand, and training without the
+  camera beside training with it.
+- **Camera** asks. "Không cho phép" doesn't end anything: the same screen says what still works.
+- **Train** is read from across the room: one number (176 px), one cue, two buttons 88 px tall.
+  Its four states are counting, paused, out of sight and counted by hand. Out of sight, counting
+  stops and the screen says so; nothing is guessed.
+- **Rest** adds 15 seconds at a time, sets 3, 5 or 7 repetitions for the next set, goes on or ends.
+- **Summary** keeps three groups apart and never adds them up: counted (by the camera, by the
+  person), looked at (repetitions the camera saw in full) and not known (times it lost sight, and
+  how it felt).
+
+Every word is a variable in the `Words` collection with a value per language, and what differs
+between the movements is a variable in `Movement` that points at those words, so language and
+movement are two modes that stay chosen wherever the flow goes.
+
+Scenarios: S1 A whole session, with the camera losing sight once · S2 Camera declined, counted by
+hand to the end · S3 Lost sight, then counted by hand · S4 Pause and resume keep the count ·
+S5 Ending by mistake is one tap away from going on · S6 Language and movement stay chosen after
+going back.
+
+**It waits for a person.** The maintainers' acceptance step leaves this file out: its end state, four
+declared states, four required elements and three decisions are the agent's proposals, to be
+accepted or rejected in the Design context panel. Two of its three assumptions (that the number
+and the cue can be read from three metres, and that "Không thấy bạn" reads as being about the camera)
+need people, and nobody has tried it yet.
 
 ### Swimming sign-up, three directions (`swim-signup-directions.figcraft`)
 

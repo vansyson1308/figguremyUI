@@ -2011,6 +2011,8 @@ to resize a person's frame to look at a breakpoint.
   labels twice as long, in the text's own words, so its diacritics stay), `bigNumbers`, `unbroken`
   (nowhere to break a line), `empty`, `enlarged` (200%), or the caller's own by layer
   (`{name, set: {<text layer id>: <text>}}`). At most 48 cells.
+- Texts that come from a variable are changed where they show; the variable, the conditions that
+  read it and what a scenario expects a text to read keep the prototype's own value.
 - Each cell says what it is: `designed` (the design's own width and texts), `adaptation` (the same
   texts at another width) or `exploratory` (other texts: a question asked of the design, not a
   defect of it as drawn).

@@ -123,9 +123,10 @@ pub(super) fn reach(s: &mut Session, p: &Value) -> Result<Value> {
         Some(id) => id,
         None => first_start(&ds.doc, target).ok_or_else(|| bad(CMD, "no frame to start at: the page has no top-level frame"))?,
     };
-    let copy = super::stress::case(CMD, &ds.doc, p)?.map(|case| super::stress::copy_as(&ds.doc, start, &case));
+    let case = super::stress::case(CMD, &ds.doc, p)?;
+    let copy = case.as_ref().map(|case| super::stress::copy_as(&ds.doc, start, case));
     let doc = copy.as_ref().unwrap_or(&ds.doc);
-    let first = Sim::new(doc, start).map_err(|why| bad_param(CMD, "start", format!("`start`: {why}")))?;
+    let first = Sim::new(doc, start).map_err(|why| bad_param(CMD, "start", format!("`start`: {why}")))?.dressed(case.and_then(|c| c.dress()));
 
     let mut seen = HashSet::from([key(&first)]);
     let mut queue = VecDeque::from([(first, Vec::<StepAction>::new())]);

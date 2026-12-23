@@ -386,7 +386,7 @@ impl Ctx<'_> {
                 continue;
             }
             match self.var_kinds.get(var) {
-                Some(kind) if *kind == field_type(&field) => {
+                Some(kind) if takes(&field, *kind) => {
                     n.bound.insert(field, var.to_string());
                 }
                 Some(_) => self.warn("variable bindings whose variable type doesn't fit the property were skipped"),
@@ -508,6 +508,12 @@ fn applies(n: &Node, field: &str) -> bool {
         f if f == "characters" || text_field(f).is_some() => matches!(n.kind, NodeKind::Text(_)),
         _ => true,
     }
+}
+
+/// Whether a bound field takes a variable of type `kind`: its own type, and for a text's content a
+/// number too.
+fn takes(field: &str, kind: VariableType) -> bool {
+    kind == field_type(field) || (field == "characters" && kind == VariableType::Number)
 }
 
 /// The variable type a bound field takes.

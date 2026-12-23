@@ -191,8 +191,11 @@ fn snapshot(s: &mut Session, p: &Value) -> Result<Value> {
         Some(id) => id,
         None => crate::cmd::proto::default_start(ds).ok_or_else(|| bad(CMD, "no frame to start at: the page has no top-level frame"))?,
     };
-    let copy = crate::proto_verify::stress_case(CMD, &ds.doc, p)?.map(|case| crate::proto_verify::stress_copy(&ds.doc, start, &case));
-    let mut sim = Sim::new(copy.as_ref().unwrap_or(&ds.doc), start).map_err(|why| bad_param(CMD, "start", format!("`start`: {why}")))?;
+    let case = crate::proto_verify::stress_case(CMD, &ds.doc, p)?;
+    let copy = case.as_ref().map(|case| crate::proto_verify::stress_copy(&ds.doc, start, case));
+    let mut sim = Sim::new(copy.as_ref().unwrap_or(&ds.doc), start)
+        .map_err(|why| bad_param(CMD, "start", format!("`start`: {why}")))?
+        .dressed(case.and_then(|c| c.dress()));
     let mut reports = Vec::with_capacity(steps.len());
     for (index, step) in steps.iter().enumerate() {
         let outcome = sim.step(step);
