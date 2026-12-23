@@ -47,7 +47,7 @@ pub(crate) fn gesture_name(g: Gesture) -> &'static str {
 }
 
 /// The trigger a gesture fires.
-fn trigger_of(g: Gesture) -> Trigger {
+pub(crate) fn trigger_of(g: Gesture) -> Trigger {
     match g {
         Gesture::Click => Trigger::OnClick,
         Gesture::Hover => Trigger::OnHover,
@@ -63,6 +63,29 @@ fn trigger_of(g: Gesture) -> Trigger {
 /// The first interaction on `id` whose trigger satisfies `want` (the player's `find_trigger`).
 fn find_trigger(doc: &Document, id: NodeId, want: impl Fn(&Trigger) -> bool) -> Option<usize> {
     doc.node(id)?.interactions.iter().position(|it| want(&it.trigger))
+}
+
+/// The layer whose interaction a gesture on `node` sets off by ancestry, and which one: `node`
+/// itself, else the nearest layer around it up to `root` with the trigger (one without it lets
+/// the gesture through).
+pub(crate) fn reacting(doc: &Document, root: NodeId, node: NodeId, gesture: Gesture) -> Option<(NodeId, usize)> {
+    let trigger = trigger_of(gesture);
+    let mut chain = vec![node];
+    if node != root {
+        chain.extend(doc.ancestors(node).into_iter().take_while(|a| *a != root));
+        chain.push(root);
+    }
+    chain.into_iter().find_map(|id| find_trigger(doc, id, |t| *t == trigger).map(|k| (id, k)))
+}
+
+/// Whether `id` shows inside `root`, and else why not.
+pub(crate) fn shows_in(doc: &Document, root: NodeId, id: NodeId) -> Result<(), String> {
+    match showing(doc, root, id) {
+        Showing::Yes => Ok(()),
+        Showing::Hidden(by) if by == id => Err("it is hidden".into()),
+        Showing::Hidden(by) => Err(format!("{} around it is hidden", label(doc, by))),
+        Showing::Elsewhere => Err(format!("it isn't on {}", label(doc, root))),
+    }
 }
 
 pub(super) fn step(sim: &mut Sim, action: &StepAction) -> StepOutcome {
@@ -115,15 +138,8 @@ fn gesture(sim: &mut Sim, node: NodeId, gesture: Gesture, mut log: Log) -> StepO
         }
         Showing::Elsewhere => return refused(log, format!("layer {layer} isn't on {on}, which is what shows")),
     }
-    let (name, trigger) = (gesture_name(gesture), trigger_of(gesture));
-    // The layer itself, then each layer around it up to what shows: one without the trigger lets
-    // the gesture through.
-    let mut chain = vec![node];
-    chain.extend(doc.ancestors(node).into_iter().take_while(|a| *a != root));
-    if node != root {
-        chain.push(root);
-    }
-    let Some((at, k)) = chain.into_iter().find_map(|id| find_trigger(doc, id, |t| *t == trigger).map(|k| (id, k))) else {
+    let name = gesture_name(gesture);
+    let Some((at, k)) = reacting(doc, root, node, gesture) else {
         return refused(log, format!("nothing reacts to {name} on {layer}"));
     };
     let via = if at == node { String::new() } else { format!(" (through {})", label(doc, at)) };

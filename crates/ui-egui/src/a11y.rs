@@ -6,7 +6,8 @@
 //! the controls of a region (wrapping at its ends); Enter or Space activate the control; the
 //! arrows move along the toolbar and through the layer rows; a menu or flyout opened from the
 //! keyboard takes it, and gives it back to its button when it closes; Escape goes back to the
-//! canvas, where every shortcut works as usual. A focus ring shows the control with the keyboard
+//! canvas, where every shortcut works as usual. While a dialog is open, Tab goes into it and round
+//! its controls; Escape closes it, and the control that had the keyboard before gets it back. A focus ring shows the control with the keyboard
 //! until the next pointer press.
 //!
 //! The regions' controls come from what the last frame drew (egui keeps every widget's rectangle
@@ -122,6 +123,8 @@ pub struct Nav {
     refocus: u8,
     /// The control that opened the popup the keyboard went into, and the popup's layer.
     opener: Option<(Id, LayerId)>,
+    /// The dialog Tab went into, and what had the keyboard before.
+    dialog: Option<(LayerId, Option<Id>)>,
     /// The name of the control with the keyboard when the last frame ended (`ui.inspect`).
     pub focused_name: String,
     /// Where that control is (window points), when it has a place.
@@ -131,7 +134,7 @@ pub struct Nav {
     pub rail_rect: Option<Rect>,
     /// A control the keyboard moved to: the panel that scrolls (the properties, the design
     /// context in the left panel's place) scrolls it into view.
-    scroll_to: Option<Id>,
+    pub(crate) scroll_to: Option<Id>,
 }
 
 impl Nav {
@@ -222,6 +225,34 @@ pub fn popup(nav: &mut Nav, opener: Id, area: Id) {
     nav.next.popup = Some((opener, area));
 }
 
+/// `ui` is the contents of a dialog: Tab stays among its controls while it is open.
+pub fn dialog(ui: &Ui) {
+    let layer = ui.layer_id();
+    shared(ui.ctx(), |s| s.dialog = Some(layer));
+}
+
+/// The part of a dialog that scrolls: the control the keyboard just moved to comes into view, and
+/// Page Up, Page Down and the arrows scroll it while a control of the dialog has the keyboard
+/// (text alone has nothing for Tab to stop on). Call at the end of the scroll area's contents.
+pub fn scroll_dialog(ui: &Ui) {
+    let ctx = ui.ctx();
+    let inside = ctx.memory(|m| m.focused()).and_then(|f| last_widget(ctx, f)).is_some_and(|w| w.layer_id == ui.layer_id());
+    if inside && !egui::Popup::is_any_open(ctx) {
+        let page = ui.clip_rect().height() * 0.9;
+        for (key, by) in [(Key::PageUp, page), (Key::PageDown, -page), (Key::ArrowUp, 40.0), (Key::ArrowDown, -40.0)] {
+            if ctx.input_mut(|i| i.consume_key(Modifiers::NONE, key)) {
+                ui.scroll_with_delta(egui::vec2(0.0, by));
+            }
+        }
+    }
+    if let Some(r) = shared(ui.ctx(), |s| s.dialog_focus).and_then(|id| ui.ctx().read_response(id))
+        && r.layer_id == ui.layer_id()
+        && ui.min_rect().contains(r.rect.center())
+    {
+        scroll_ring_into_view(ui, r.rect);
+    }
+}
+
 /// A layer row: while it has the keyboard, the arrows move through the layers.
 pub fn layer_row(nav: &mut Nav, resp: &Response) {
     if resp.has_focus() {
@@ -261,6 +292,11 @@ pub fn scroll_ring_into_view(ui: &Ui, rect: Rect) {
 #[derive(Clone, Default)]
 struct Shared {
     canvas: Option<Id>,
+    /// The dialog drawn last this frame ([`dialog`]): the one on top.
+    dialog: Option<LayerId>,
+    /// A control of the dialog the keyboard just moved to, for its part that scrolls
+    /// ([`scroll_dialog`]).
+    dialog_focus: Option<Id>,
     /// The root `Ui::scope_id` of the frame. A resizable panel's real `__resize` widget is
     /// `root_scope.with(<panel salt>).with("__resize")`; FigCraft's panels are fixed, so its own
     /// `panel_edge` and `pages_edge` IDs are the ones to exclude today.
@@ -353,7 +389,10 @@ fn keys(app: &mut FigApp, ctx: &Context) {
     {
         app.ui.nav.region = r;
     }
-    // Dialogs, the Actions palette and the presenter keep egui's own keyboard handling.
+    if dialogs(app, ctx, focused) {
+        return;
+    }
+    // The Actions palette and the presenter keep egui's own keyboard handling.
     if blocked(app) {
         app.ui.nav.pending = None;
         return;
@@ -756,6 +795,74 @@ fn popups(app: &mut FigApp, ctx: &Context, focused: Option<Id>, widget: Option<e
         nav.opener = Some((f, layer));
         ctx.request_repaint();
     }
+}
+
+/// While a dialog is open Tab and Shift+Tab go round its controls, from wherever the keyboard was;
+/// when it closes, what had the keyboard before gets it back. Whether the keys were for a dialog.
+fn dialogs(app: &mut FigApp, ctx: &Context, focused: Option<Id>) -> bool {
+    let open = shared(ctx, |s| {
+        s.dialog_focus = None;
+        s.dialog.take()
+    });
+    let nav = &mut app.ui.nav;
+    let Some(layer) = open else {
+        // Nothing else took the keyboard as the dialog closed.
+        if let Some((_, before)) = nav.dialog.take()
+            && nav.keyboard
+            && focused.is_none_or(|f| last_widget(ctx, f).is_none())
+            && let Some(id) = before.filter(|id| last_widget(ctx, *id).is_some()).or(nav.last.canvas)
+        {
+            ctx.memory_mut(|m| m.request_focus(id));
+        }
+        return false;
+    };
+    // A menu open over the dialog keeps the arrows and Tab to itself.
+    if egui::Popup::is_any_open(ctx) {
+        return false;
+    }
+    let step = ctx.input(|i| {
+        i.events.iter().find_map(|e| match e {
+            Event::Key { key: Key::Tab, pressed: true, modifiers, .. } if modifiers.matches_exact(Modifiers::NONE) => Some(1),
+            Event::Key { key: Key::Tab, pressed: true, modifiers, .. } if modifiers.matches_exact(Modifiers::SHIFT) => Some(-1),
+            _ => None,
+        })
+    });
+    let within = focused.and_then(|f| last_widget(ctx, f)).is_some_and(|w| w.layer_id == layer);
+    if within && [Key::ArrowLeft, Key::ArrowRight, Key::ArrowUp, Key::ArrowDown].iter().any(|k| ctx.input(|i| i.key_pressed(*k))) {
+        // egui's arrows would take the keyboard to whatever lies that way, in the window behind.
+        ctx.memory_mut(|m| m.move_focus(FocusDirection::None));
+    }
+    let Some(step) = step else { return false };
+    // The area itself and its title bar (egui's `Window`) sense clicks but do nothing for a key.
+    let still = [layer.id.with("move"), layer.id.with("__title_click")];
+    let list: Vec<Id> = ctx.viewport(|v| {
+        let of = v.prev_pass.widgets.get_layer(layer);
+        of.filter(|w| w.enabled && w.sense.is_focusable() && w.rect.is_positive() && !still.contains(&w.id)).map(|w| w.id).collect()
+    });
+    let at = focused.and_then(|f| list.iter().position(|id| *id == f));
+    let next = match (at, step) {
+        (Some(i), 1) => list.get(i + 1).or(list.first()),
+        (Some(i), _) => i.checked_sub(1).and_then(|i| list.get(i)).or(list.last()),
+        (None, 1) => list.first(),
+        (None, _) => list.last(),
+    };
+    let Some(next) = next.copied() else { return true };
+    if nav.dialog.is_none_or(|d| d.0 != layer) {
+        // A dialog over a dialog gives the keyboard back to what the first one took it from.
+        let before = nav.dialog.map_or(focused.filter(|_| at.is_none()), |d| d.1);
+        nav.dialog = Some((layer, before));
+    }
+    nav.keyboard = true;
+    ctx.input_mut(|i| {
+        i.consume_key(Modifiers::SHIFT, Key::Tab);
+        i.consume_key(Modifiers::NONE, Key::Tab);
+    });
+    ctx.memory_mut(|m| {
+        m.move_focus(FocusDirection::None);
+        m.request_focus(next);
+    });
+    shared(ctx, |s| s.dialog_focus = Some(next));
+    true
 }
 
 /// How far the focus ring is drawn outside the control it goes round.

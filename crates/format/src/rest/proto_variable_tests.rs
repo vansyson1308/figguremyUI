@@ -188,6 +188,25 @@ fn bound_variables_and_explicit_modes() {
     assert!(has(&warnings, "pass the local variables JSON"), "{warnings:?}");
 }
 
+/// A text's content takes a number variable too, as `variable.bind` allows; other text fields and
+/// other kinds of variable keep to their own type.
+#[test]
+fn a_number_fills_a_texts_content() {
+    let bind = |characters: &str, style: &str| {
+        let mut j = file_json();
+        let label = j.pointer_mut("/document/children/0/children/0/children/3").unwrap();
+        assert_eq!(label["name"], "Label");
+        label["boundVariables"] = json!({"characters": alias(characters)});
+        label["style"]["boundVariables"] = json!({"fontFamily": alias(style)});
+        let (doc, _) = import_with(&j, Some(&variables_json()), &no_images).unwrap();
+        named(&doc, "Label").bound.clone()
+    };
+    let bound = bind(SPACE, SPACE);
+    assert_eq!(bound.get("characters").map(String::as_str), Some(SPACE));
+    assert_eq!(bound.get("fontFamily"), None, "a number is no font family");
+    assert_eq!(bind(FLAG, LABEL).get("characters"), None, "a boolean is no text");
+}
+
 #[test]
 fn embedded_variables_match_separate_ones() {
     let mut embedded = file_json();

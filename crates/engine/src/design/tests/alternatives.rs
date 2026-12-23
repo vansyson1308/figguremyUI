@@ -5,7 +5,8 @@ use figcraft_doc::design::DecisionStatus;
 use serde_json::json;
 
 use super::{
-    AGENT_NAME, NodeId, Session, Value, as_agent, doc_json, err, ex, ex_undoable, frame, label, nid, one_undo_step, rect, refused_unchanged, strings,
+    AGENT_NAME, NodeId, Session, Value, as_agent, doc_json, err, ex, ex_undoable, frame, label, nid, one_undo_step, rect, refused_unchanged,
+    reopened, strings,
 };
 
 /// A 320×480 screen "Home" with a title, a body text and a button that goes to "Done".
@@ -624,4 +625,47 @@ fn compare_puts_each_members_steps_to_the_goal_side_by_side() {
     let r = compared(&mut s);
     assert_eq!(r["members"][1]["stepsToGoal"]["attributed"], json!(false));
     assert!(r["members"][1]["stepsToGoal"]["why"].as_str().unwrap().contains("no longer exists"));
+}
+
+/// What an alternative changed, what it kept, and the texts it no longer shows; one that shows
+/// much less than the source doesn't serve the same task, and is told so.
+#[test]
+fn compare_says_what_each_member_changed_kept_and_left_out() {
+    let mut s = Session::new();
+    let sc = screen(&mut s);
+    let bed = label(&mut s, sc.home, "Bed 4", [20.0, 120.0], json!({}));
+    let made = ex(
+        &mut s,
+        "design.alternative.create",
+        json!({"source": sc.home, "name": "Title only", "constraint": "Half the words", "changes": "No instructions"}),
+    );
+    let copy = crate::params::id_of(&made["node"]).unwrap();
+    let member = |s: &mut Session| compared(s)["members"][1].clone();
+    let r = member(&mut s);
+    assert_eq!(
+        (&r["changes"], &r["againstSource"]["changed"], &r["againstSource"]["textsKept"]),
+        (&json!("No instructions"), &json!([]), &json!(3)),
+        "{r}"
+    );
+    // Kept for a later step: hidden isn't gone.
+    set_twin(&mut s, [sc.home, copy, sc.body], json!({"visible": false}));
+    let a = member(&mut s)["againstSource"].clone();
+    assert_eq!((&a["textsInOtherStates"], &a["textsDropped"]), (&json!(["Scan the wristband to start"]), &json!([])), "{a}");
+    assert!(!strings(&compared(&mut s)["warnings"]).iter().any(|w| w.contains("leaves out")));
+    let body = twin(&s, sc.home, copy, sc.body);
+    let bed = twin(&s, sc.home, copy, bed);
+    ex(&mut s, "edit.delete", json!({"ids": [body, bed]}));
+    let r = compared(&mut s);
+    let a = &r["members"][1]["againstSource"];
+    assert_eq!(
+        (&a["textsDropped"], &a["textsAdded"], &a["textsKept"]),
+        (&json!(["Scan the wristband to start", "Bed 4"]), &json!([]), &json!(1)),
+        "{a}"
+    );
+    assert!(strings(&a["changed"]).contains(&"content".to_string()) && strings(&a["same"]).contains(&"size".to_string()), "{a}");
+    assert!(strings(&r["warnings"]).iter().any(|w| w.contains("leaves out 2 of the source's 3 texts")), "{r}");
+    assert!(r["members"][0].get("againstSource").is_none(), "the source isn't compared with itself");
+    ex_undoable(&mut s, "design.alternative.update", json!({"set": "V1", "node": copy, "changes": "One line instead of two"}));
+    assert_eq!(member(&mut s)["changes"], "One line instead of two");
+    assert_eq!(reopened(&s).design.alternatives[0].members[0].changes, "One line instead of two");
 }

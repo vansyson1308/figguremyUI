@@ -23,56 +23,56 @@ use serde_json::{Value, json};
 use super::Presenter;
 use crate::present_tests::{Ui as Harness, id};
 
-fn ex(s: &mut Session, cmd: &str, p: Value) -> Value {
+pub(super) fn ex(s: &mut Session, cmd: &str, p: Value) -> Value {
     s.execute(cmd, &p).unwrap_or_else(|e| panic!("{cmd} {p}: {e}"))
 }
 
 /// A 300 × 400 top-level frame at `x`.
-fn frame(s: &mut Session, name: &str, x: f64) -> NodeId {
+pub(super) fn frame(s: &mut Session, name: &str, x: f64) -> NodeId {
     id(&ex(s, "frame.create", json!({"x": x, "y": 0, "width": 300, "height": 400, "name": name})))
 }
 
 /// A 150 × 100 top-level frame at `x`, below the screens: something to show as an overlay.
-fn sheet(s: &mut Session, name: &str, x: f64) -> NodeId {
+pub(super) fn sheet(s: &mut Session, name: &str, x: f64) -> NodeId {
     id(&ex(s, "frame.create", json!({"x": x, "y": 600, "width": 150, "height": 100, "name": name})))
 }
 
 /// A 60 × 30 rectangle in `parent` at `(x, y)` from its top-left.
-fn rect(s: &mut Session, name: &str, parent: NodeId, x: f64, y: f64) -> NodeId {
+pub(super) fn rect(s: &mut Session, name: &str, parent: NodeId, x: f64, y: f64) -> NodeId {
     id(&ex(s, "shape.rectangle", json!({"x": x, "y": y, "width": 60, "height": 30, "parent": parent, "props": {"name": name}})))
 }
 
 /// An interaction on `layer`: `trigger` (a trigger object) runs `actions` at once.
-fn on(s: &mut Session, layer: NodeId, trigger: Value, actions: Value) {
+pub(super) fn on(s: &mut Session, layer: NodeId, trigger: Value, actions: Value) {
     let actions = if actions.is_array() { actions } else { json!([actions]) };
     ex(s, "proto.interaction.add", json!({"id": layer, "trigger": trigger, "actions": actions, "transition": {"type": "instant"}}));
 }
 
-fn t(kind: &str) -> Value {
+pub(super) fn t(kind: &str) -> Value {
     json!({"type": kind})
 }
 
 /// A rectangle named `name` in `parent` at `(x, y)` that runs `actions` on click.
-fn button(s: &mut Session, name: &str, parent: NodeId, [x, y]: [f64; 2], actions: Value) -> NodeId {
+pub(super) fn button(s: &mut Session, name: &str, parent: NodeId, [x, y]: [f64; 2], actions: Value) -> NodeId {
     let b = rect(s, name, parent, x, y);
     on(s, b, t("onClick"), actions);
     b
 }
 
-fn navigate(dest: NodeId) -> Value {
+pub(super) fn navigate(dest: NodeId) -> Value {
     json!({"type": "navigate", "dest": dest})
 }
 
-fn open(dest: NodeId, close_on_outside: bool) -> Value {
+pub(super) fn open(dest: NodeId, close_on_outside: bool) -> Value {
     json!({"type": "openOverlay", "dest": dest, "closeOnOutside": close_on_outside})
 }
 
-fn add_one() -> Value {
+pub(super) fn add_one() -> Value {
     json!({"type": "setVariable", "variable": "count", "expression": "count + 1"})
 }
 
 /// A collection `State` with `count` (number, 0) and `label` (string, "Hi").
-fn state_variables(s: &mut Session) {
+pub(super) fn state_variables(s: &mut Session) {
     ex(s, "variable.createCollection", json!({"name": "State"}));
     ex(s, "variable.create", json!({"collection": "State", "name": "count", "type": "number", "value": 0}));
     ex(s, "variable.create", json!({"collection": "State", "name": "label", "type": "string", "value": "Hi"}));
@@ -80,7 +80,7 @@ fn state_variables(s: &mut Session) {
 
 /// A component set of 100 × 40 variants `State=<name>` for each of `states`, below the screens.
 /// Returns the set and its variants in that order.
-fn variants(s: &mut Session, states: &[&str]) -> (NodeId, Vec<NodeId>) {
+pub(super) fn variants(s: &mut Session, states: &[&str]) -> (NodeId, Vec<NodeId>) {
     let mut made = Vec::new();
     for (k, state) in states.iter().enumerate() {
         let f = id(&ex(s, "frame.create", json!({"x": k as f64 * 150.0, "y": 900, "width": 100, "height": 40, "name": format!("State={state}")})));
@@ -95,7 +95,7 @@ fn instance(s: &mut Session, set: NodeId, parent: NodeId) -> NodeId {
 
 /// What a viewer does, in the terms both sides take.
 #[derive(Clone, Debug)]
-enum Do {
+pub(super) enum Do {
     /// Press and release on the layer. On the layer [`Do::Press`] holds, only the release; on
     /// the layer [`Do::Hover`] rests over, in place.
     Click(NodeId),
@@ -112,11 +112,26 @@ enum Do {
     Wait,
     /// A click on the screen outside the open overlay.
     Outside,
+    /// Move the pointer over the layer: its "mouse enter".
+    Enter(NodeId),
+    /// Move the pointer over the layer and off it again: its "mouse leave".
+    Leave(NodeId),
+    /// The button goes down on the layer: its "mouse down". It is held, as [`Do::Press`].
+    Down(NodeId),
+    /// Press and release on the layer: its "mouse up".
+    Up(NodeId),
+    /// Drag from the layer's middle by this much on screen, and let go.
+    Drag(NodeId, f32, f32),
+    /// A long time passes with the pointer off every layer: every delay of what shows is over,
+    /// and those of what they bring up.
+    Later,
+    /// The window changes size. Nothing the simulator knows of.
+    Resize(f32, f32),
 }
 
 /// What both sides must agree on.
 #[derive(Debug, PartialEq)]
-struct Facts {
+pub(super) struct Facts {
     screen: NodeId,
     overlays: Vec<NodeId>,
     history: Vec<NodeId>,
@@ -125,7 +140,7 @@ struct Facts {
     /// The collections switched to another mode: collection → mode.
     modes: BTreeMap<String, String>,
     /// The instances showing another variant than in the file: (instance, variant).
-    variants: Vec<(NodeId, NodeId)>,
+    pub(super) variants: Vec<(NodeId, NodeId)>,
 }
 
 fn value_json(v: &VariableValue) -> Value {
@@ -140,7 +155,7 @@ fn value_json(v: &VariableValue) -> Value {
 
 /// What the player changed in its copy `doc` of `file`, read the way the simulator reports its
 /// own state (`proto_sim::state`).
-fn player_facts(p: &Presenter) -> Facts {
+pub(super) fn player_facts(p: &Presenter) -> Facts {
     let (doc, file) = (p.design.as_ref().expect("the player has a document"), p.original.as_ref().expect("and the file it copied"));
     let variables = doc
         .variables
@@ -196,20 +211,21 @@ fn sim_facts(sim: &Sim) -> Facts {
 }
 
 /// The player and the simulator on the same file.
-struct Pair {
-    what: &'static str,
-    u: Harness,
-    sim: Sim,
+pub(super) struct Pair {
+    what: String,
+    pub(super) u: Harness,
+    pub(super) sim: Sim,
     /// The layer the player's pointer holds the button down on, and where.
-    held: Option<(NodeId, Pos2)>,
+    pub(super) held: Option<(NodeId, Pos2)>,
     /// The layer the player's pointer rests over (a hover), and where.
-    over: Option<(NodeId, Pos2)>,
+    pub(super) over: Option<(NodeId, Pos2)>,
     steps: usize,
 }
 
 impl Pair {
     /// Present `s` from `start` in the app and start the simulator on the same document.
-    fn new(what: &'static str, s: Session, start: NodeId) -> Pair {
+    pub(super) fn new(what: impl Into<String>, s: Session, start: NodeId) -> Pair {
+        let what = what.into();
         let mut u = Harness::new(s);
         u.run("proto.present", json!({"start": start}));
         u.frames(2, Vec::new);
@@ -219,20 +235,20 @@ impl Pair {
         pair
     }
 
-    fn player(&self) -> &Presenter {
+    pub(super) fn player(&self) -> &Presenter {
         self.u.app.ui.present.as_ref().expect("the presenter is open")
     }
 
     /// The middle of the player's hotspot on `layer` (a layer of what shows on top, with an
     /// interaction of its own).
-    fn hotspot(&self, layer: NodeId) -> Pos2 {
+    pub(super) fn hotspot(&self, layer: NodeId) -> Pos2 {
         let p = self.player();
         let hit = p.hot.iter().find(|(id, _)| *id == layer);
         hit.unwrap_or_else(|| panic!("{}: step {}: the player has no hotspot on {layer}: {:?}", self.what, self.steps, p.hot)).1.center()
     }
 
     /// A point on screen `dx, dy` from the top-left of the screen showing.
-    fn on_screen(&self, dx: f64, dy: f64) -> Pos2 {
+    pub(super) fn on_screen(&self, dx: f64, dy: f64) -> Pos2 {
         let p = self.player();
         let (_, place, _) = p.shown.expect("the player drew a frame");
         let b = p.doc.as_ref().and_then(|d| d.world_bounds(p.current)).expect("the screen has bounds");
@@ -244,13 +260,13 @@ impl Pair {
         self.on_screen(-40.0, 200.0)
     }
 
-    fn pointer(&mut self, at: Pos2, pressed: bool) {
+    pub(super) fn pointer(&mut self, at: Pos2, pressed: bool) {
         self.u.frame(vec![Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE }]);
     }
 
     /// The pointer lets go of whatever it holds or hovers and rests beside the screen. A held
     /// button comes up after dragging off the layer, which is no click.
-    fn rest(&mut self) {
+    pub(super) fn rest(&mut self) {
         let away = self.away();
         self.over = None;
         if let Some((_, at)) = self.held.take() {
@@ -276,7 +292,7 @@ impl Pair {
     ///
     /// Before any step but the release of a held press, the player's pointer first lets go and
     /// moves off the layers, as the simulator ends a hover or press when the next step begins.
-    fn step(&mut self, what: Do) {
+    pub(super) fn step(&mut self, what: Do) {
         self.steps += 1;
         self.player_does(&what);
         let outcomes = self.sim_does(&what);
@@ -284,7 +300,7 @@ impl Pair {
     }
 
     /// The simulator's side of a step.
-    fn sim_does(&mut self, what: &Do) -> Vec<StepOutcome> {
+    pub(super) fn sim_does(&mut self, what: &Do) -> Vec<StepOutcome> {
         let gesture = |node, gesture| StepAction::Gesture { node, gesture };
         let actions = match what {
             Do::Click(n) => vec![gesture(*n, Gesture::Click)],
@@ -294,37 +310,44 @@ impl Pair {
             Do::Key(k, shift) => vec![StepAction::Key { key: if *shift { format!("Shift+{}", k.name()) } else { k.name().to_string() } }],
             Do::Wait => vec![StepAction::Wait],
             Do::Outside => vec![StepAction::ClickOutside],
+            Do::Enter(n) => vec![gesture(*n, Gesture::MouseEnter)],
+            Do::Leave(n) => vec![gesture(*n, Gesture::MouseLeave)],
+            Do::Down(n) => vec![gesture(*n, Gesture::MouseDown)],
+            Do::Up(n) => vec![gesture(*n, Gesture::MouseUp)],
+            Do::Drag(n, ..) => vec![gesture(*n, Gesture::Drag)],
+            Do::Later => vec![StepAction::Wait],
+            Do::Resize(..) => vec![],
         };
         actions.iter().map(|a| self.sim.step(a)).collect()
     }
 
     /// The player's side of a step.
-    fn player_does(&mut self, what: &Do) {
+    pub(super) fn player_does(&mut self, what: &Do) {
         match what.clone() {
-            Do::Click(n) | Do::ClickWithMouseUp(n) if self.held.is_some_and(|(held, _)| held == n) => {
+            Do::Click(n) | Do::ClickWithMouseUp(n) | Do::Up(n) if self.held.is_some_and(|(held, _)| held == n) => {
                 let (_, at) = self.held.take().unwrap();
                 self.pointer(at, false);
             }
             // The pointer is over the layer already (a hover step put it there): it clicks in place.
-            Do::Click(n) | Do::ClickWithMouseUp(n) if self.over.is_some_and(|(over, _)| over == n) => {
+            Do::Click(n) | Do::ClickWithMouseUp(n) | Do::Up(n) if self.over.is_some_and(|(over, _)| over == n) => {
                 let (_, at) = self.over.take().unwrap();
                 self.pointer(at, true);
                 self.pointer(at, false);
             }
-            Do::Click(n) | Do::ClickWithMouseUp(n) => {
+            Do::Click(n) | Do::ClickWithMouseUp(n) | Do::Up(n) => {
                 self.rest();
                 let at = self.hotspot(n);
                 self.u.frame(vec![Event::PointerMoved(at)]);
                 self.pointer(at, true);
                 self.pointer(at, false);
             }
-            Do::Hover(n) => {
+            Do::Hover(n) | Do::Enter(n) => {
                 self.rest();
                 let at = self.hotspot(n);
                 self.u.frame(vec![Event::PointerMoved(at)]);
                 self.over = Some((n, at));
             }
-            Do::Press(n) => {
+            Do::Press(n) | Do::Down(n) => {
                 self.rest();
                 let at = self.hotspot(n);
                 self.u.frame(vec![Event::PointerMoved(at)]);
@@ -348,23 +371,50 @@ impl Pair {
                 self.pointer(at, true);
                 self.pointer(at, false);
             }
+            Do::Leave(n) => {
+                self.rest();
+                let at = self.hotspot(n);
+                self.u.frame(vec![Event::PointerMoved(at)]);
+                self.rest();
+            }
+            Do::Drag(n, dx, dy) => {
+                self.rest();
+                let at = self.hotspot(n);
+                self.u.frame(vec![Event::PointerMoved(at)]);
+                self.pointer(at, true);
+                for part in [0.5, 1.0] {
+                    self.u.frame(vec![Event::PointerMoved(at + vec2(dx, dy) * part)]);
+                }
+                self.pointer(at + vec2(dx, dy), false);
+            }
+            Do::Later => {
+                self.rest();
+                for _ in 0..12 {
+                    self.u.time += 100.0;
+                    self.u.frames(2, Vec::new);
+                }
+            }
+            Do::Resize(w, h) => {
+                self.rest();
+                self.u.size = vec2(w, h);
+            }
         }
         self.u.frames(3, Vec::new);
     }
 
     /// Time passes in the player while the pointer stays where it is (over a layer it hovers).
-    fn player_lingers(&mut self) {
+    pub(super) fn player_lingers(&mut self) {
         self.u.frames(90, Vec::new);
     }
 
-    fn run(&mut self, steps: impl IntoIterator<Item = Do>) {
+    pub(super) fn run(&mut self, steps: impl IntoIterator<Item = Do>) {
         for s in steps {
             self.step(s);
         }
     }
 
     /// The player and the simulator say the same.
-    fn agree(&self, when: &str) {
+    pub(super) fn agree(&self, when: &str) {
         let (player, sim) = (player_facts(self.player()), sim_facts(&self.sim));
         assert_eq!(player, sim, "{}: {when}: the player (left) and the simulator (right) disagree", self.what);
         // Everything else a layer can show (text, visibility, the layers of a variant): the
@@ -382,11 +432,16 @@ impl Pair {
         }
     }
 
-    fn screen(&self) -> NodeId {
+    /// What shows, the screen first and the overlays over it in the order they lie.
+    pub(super) fn shown(&self) -> Vec<NodeId> {
+        std::iter::once(self.sim.screen()).chain(self.sim.overlays().iter().map(|o| o.id)).collect()
+    }
+
+    pub(super) fn screen(&self) -> NodeId {
         self.sim.screen()
     }
 
-    fn count(&self) -> Option<f64> {
+    pub(super) fn count(&self) -> Option<f64> {
         self.sim.state().variables.get("State/count").and_then(Value::as_f64)
     }
 }
@@ -952,9 +1007,9 @@ fn difference_restart_forgets_the_sections_which_only_a_new_simulator_does() {
 /// entry per case under the case's name: neither changes without the other.
 #[test]
 fn each_difference_case_is_one_known_difference_the_simulator_states() {
-    let source = include_str!("sim_parity_tests.rs");
-    let mut cases: Vec<&str> = source
-        .lines()
+    let mut cases: Vec<&str> = [include_str!("sim_parity_tests.rs"), include_str!("walk_parity_tests.rs")]
+        .iter()
+        .flat_map(|source| source.lines())
         .filter_map(|l| l.trim_start().strip_prefix("fn difference_"))
         .filter_map(|rest| rest.split_once('(').map(|(name, _)| name))
         .collect();

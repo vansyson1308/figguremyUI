@@ -35,14 +35,14 @@ pub(super) fn specs() -> Vec<CommandSpec> {
         spec!(
             "design.alternative.create",
             "Create alternative",
-            "{source (a top-level frame, or a component that isn't a variant), name, constraint (the limit this one is made under: \"one thumb, no scrolling\"), intent? (who or what situation it serves best), set? (the set to add it to; default: the source's set, made when there is none), question? (what the set is trying to find out; stored when the set is made), constraints?: [text] (limits every member respects; stored when the set is made)}  copies the source next to it (to the right of the source and the alternatives already there, 100 px apart, same parent), names the copy \"<source name> / <name>\" and records it; instances in the copy keep their overrides and interactions inside it point into it; the source isn't changed; a component's copy is a component of its own → {set, node}",
+            "{source (a top-level frame, or a component that isn't a variant), name, constraint (the limit this one is made under: \"one thumb, no scrolling\"), changes? (the one thing it changes to answer the question: \"one form instead of three steps\"), intent? (who or what situation it serves best), set? (the set to add it to; default: the source's set, made when there is none), question? (what the set is trying to find out; stored when the set is made), constraints?: [text] (limits every member respects; stored when the set is made)}  copies the source next to it (to the right of the source and the alternatives already there, 100 px apart, same parent), names the copy \"<source name> / <name>\" and records it; instances in the copy keep their overrides and interactions inside it point into it; the source isn't changed; a component's copy is a component of its own → {set, node}",
             true,
             create
         ),
         spec!(
             "design.alternative.update",
             "Edit alternative",
-            "{set, node, name?, constraint?, intent?, tradeoffs? (what it gives up)}  only the given fields change; the layer keeps its name → {alternative}",
+            "{set, node, name?, constraint?, changes?, intent?, tradeoffs? (what it gives up)}  only the given fields change; the layer keeps its name → {alternative}",
             true,
             update
         ),
@@ -56,7 +56,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
         spec!(
             "design.alternative.compare",
             "Compare alternatives",
-            "{set}  facts only, no ranking → {set, question, constraints, chosen, decision, proposal: {node, decision} | null (an AI agent's pending proposal to choose), members: [{node, name, isSource, constraint, intent, tradeoffs, exists, metrics: {width, height, layers (inside it), depth, textLayers, words, characters, interactive (layers with interactions), instances, components (distinct main components), images, density (area of the layers that hold no others, inside the frame, over the frame's area; 0–1, overlaps count twice)}, readingOrder: [up to 40 texts, top to bottom then left to right, each cut to 80 chars], actions: [names of layers with a click interaction], stepsToGoal: {attributed, why? (when not attributed: only a top-level frame that isn't a component is walked by a scenario), scenarios: [{id, name, via: start|path (it starts on the frame, or shows it as a screen on the way), passed, stepsTaken, screens, screenCount}] (each stored scenario run headless, as proto.scenario.run; its steps and screens are the whole walk's, from its start)}}] (the source first; hidden layers aren't counted), differences: [{a, b, structure (kinds, nesting or number of layers), order (the texts in reading order, ignoring case and spacing), content (the set of texts), actions (what reacts and what it does), size, layout (places and sizes of layers) and paint (fills, strokes, effects, fonts): null when the structure differs (layers can't be matched one to one), paintOnly, identical}] (each member with the source; members with each other up to 12 members), warnings: [text] (a member that differs from the source only in paint, or not at all; layers that are gone)}",
+            "{set}  facts only, no ranking → {set, question, constraints, chosen, decision, proposal: {node, decision} | null (an AI agent's pending proposal to choose), members: [{node, name, isSource, constraint, changes, intent, tradeoffs, exists, metrics: {width, height, layers (inside it), depth, textLayers, words, characters, interactive (layers with interactions), instances, components (distinct main components), images, density (area of the layers that hold no others, inside the frame, over the frame's area; 0–1, overlaps count twice)}, readingOrder: [up to 40 texts, top to bottom then left to right, each cut to 80 chars], actions: [names of layers with a click interaction], stepsToGoal: {attributed, why? (when not attributed: only a top-level frame that isn't a component is walked by a scenario), scenarios: [{id, name, via: start|path (it starts on the frame, or shows it as a screen on the way), passed, stepsTaken, screens, screenCount}] (each stored scenario run headless, as proto.scenario.run; its steps and screens are the whole walk's, from its start)}, againstSource? (a member's: {changed: [structure|order|content|actions|size|layout|paint], same: [the others that could be compared], textsKept, textsInOtherStates: [up to 20: held by hidden layers, such as a later step], textsDropped: [up to 20], textsAdded: [up to 20], dropped, added (how many)})}] (the source first; hidden layers aren't counted), differences: [{a, b, structure (kinds, nesting or number of layers), order (the texts in reading order, ignoring case and spacing), content (the set of texts), actions (what reacts and what it does), size, layout (places and sizes of layers) and paint (fills, strokes, effects, fonts): null when the structure differs (layers can't be matched one to one), paintOnly, identical}] (each member with the source; members with each other up to 12 members), warnings: [text] (a member that differs from the source only in paint, or not at all; layers that are gone)}",
             false,
             compare
         ),
@@ -151,6 +151,7 @@ fn create(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "design.alternative.create";
     let name = req_text(cmd, p, "name")?;
     let constraint = req_text(cmd, p, "constraint")?;
+    let changes = text(cmd, p, "changes")?.unwrap_or_default();
     let intent = text(cmd, p, "intent")?.unwrap_or_default();
     let question = text(cmd, p, "question")?;
     let constraints = texts(cmd, p, "constraints")?;
@@ -176,7 +177,7 @@ fn create(s: &mut Session, p: &Value) -> Result<Value> {
         }
         None => {
             room_for(cmd, "sets of alternatives", ctx.alternatives.len(), 1)?;
-            let id = ctx.next_id("V");
+            let id = ctx.next_id("V", doc.client_id());
             ctx.alternatives.push(AlternativeSet {
                 id,
                 source,
@@ -196,7 +197,7 @@ fn create(s: &mut Session, p: &Value) -> Result<Value> {
     let doc = s.doc_mut()?;
     let copy = copy_beside(doc, source, &beside)?;
     doc.get_mut(copy)?.name = format!("{source_name} / {name}");
-    set.members.push(Alternative { node: copy, name, constraint, intent, tradeoffs: String::new() });
+    set.members.push(Alternative { node: copy, name, constraint, changes, intent, tradeoffs: String::new() });
     let out = json!({"set": set.id, "node": copy});
     doc.design = Arc::new(ctx);
     Ok(out)
@@ -208,6 +209,7 @@ fn update(s: &mut Session, p: &Value) -> Result<Value> {
     let node = req_layer_id(cmd, p, "node")?;
     let name = text_not_empty(cmd, p, "name")?;
     let constraint = text_not_empty(cmd, p, "constraint")?;
+    let changes = text(cmd, p, "changes")?;
     let intent = text(cmd, p, "intent")?;
     let tradeoffs = text(cmd, p, "tradeoffs")?;
     edit(s, |ctx, _| {
@@ -222,6 +224,9 @@ fn update(s: &mut Session, p: &Value) -> Result<Value> {
         }
         if let Some(c) = constraint {
             m.constraint = c;
+        }
+        if let Some(c) = changes {
+            m.changes = c;
         }
         if let Some(i) = intent {
             m.intent = i;
@@ -297,6 +302,7 @@ impl Row<'_> {
             "name": self.name,
             "isSource": self.member.is_none(),
             "constraint": said(|m| &m.constraint),
+            "changes": said(|m| &m.changes),
             "intent": said(|m| &m.intent),
             "tradeoffs": said(|m| &m.tradeoffs),
             "exists": self.facts.is_some(),
@@ -331,6 +337,7 @@ fn compare(s: &mut Session, p: &Value) -> Result<Value> {
         }
     }
     let mut differences = Vec::new();
+    let mut against = std::collections::BTreeMap::new();
     let (source, members) = match rows.split_first() {
         Some((source, members)) => (source, members),
         None => return Err(bad(cmd, "`set`: nothing to compare")),
@@ -346,6 +353,16 @@ fn compare(s: &mut Session, p: &Value) -> Result<Value> {
                 m.name
             ));
         }
+        // A text said otherwise is one gone and one added: only what isn't replaced is left out.
+        let dropped = b.missing_from(a).0.len().saturating_sub(b.texts_not_in(a, false).len());
+        let of = a.texts();
+        if dropped >= 2 && dropped * 4 > of {
+            warnings.push(format!(
+                "`{}` leaves out {dropped} of the source's {of} texts: say in its tradeoffs that it shows less, or put them back, so the two can be compared on the same task.",
+                m.name
+            ));
+        }
+        against.insert(m.node, d.against(a, b));
         differences.push(d.json(source.node, m.node));
     }
     if members.len() > MAX_PAIRED {
@@ -372,6 +389,9 @@ fn compare(s: &mut Session, p: &Value) -> Result<Value> {
                 let mut v = r.json();
                 if let Some(o) = v.as_object_mut() {
                     o.insert("stepsToGoal".into(), steps_to_goal(doc, r.node, &walks));
+                    if let Some(a) = against.remove(&r.node) {
+                        o.insert("againstSource".into(), a);
+                    }
                 }
                 v
             })
@@ -397,7 +417,7 @@ fn choose(s: &mut Session, p: &Value) -> Result<Value> {
         let asked = if set.question.is_empty() { String::new() } else { format!(": {}", set.question) };
         let title: String = format!("Chose \"{name}\"{asked}").chars().take(MAX_TEXT).collect();
         room_for(cmd, "decisions", ctx.decisions.len(), 1)?;
-        let decision = new_decision(ctx, agent.as_deref(), title, rationale, vec![node]);
+        let decision = new_decision(ctx, doc, agent.as_deref(), title, rationale, vec![node]);
         let set = set_mut(cmd, ctx, &id)?;
         let out = match &agent {
             // A person's choice stands, and settles whatever an agent had proposed.

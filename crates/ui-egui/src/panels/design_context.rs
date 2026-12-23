@@ -28,12 +28,20 @@ mod alternatives;
 mod brief;
 mod findings;
 mod flow;
+mod handover;
+pub(crate) mod plain;
+pub(crate) mod reach;
 mod records;
+mod sizes;
 mod states;
+pub(crate) mod steps;
 
 /// The narrowest the left sidebar is drawn while it shows the design context: sentences need
 /// more room than layer names.
 pub const MIN_WIDTH: f32 = 320.0;
+
+/// The least a control of the panel measures each way (WCAG 2.2, 2.5.8).
+pub(crate) const TARGET: f32 = 24.0;
 
 /// The parts of the design context, one shown at a time.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -45,10 +53,12 @@ pub enum Section {
     Flow,
     Findings,
     Alternatives,
+    Handover,
 }
 
 impl Section {
-    pub const ALL: [Section; 6] = [Section::Brief, Section::Assumptions, Section::Decisions, Section::Flow, Section::Findings, Section::Alternatives];
+    pub const ALL: [Section; 7] =
+        [Section::Brief, Section::Assumptions, Section::Decisions, Section::Flow, Section::Findings, Section::Alternatives, Section::Handover];
 
     /// Its name in commands (`view.designContext {section}`) and `ui.inspect`.
     pub fn id(self) -> &'static str {
@@ -59,6 +69,7 @@ impl Section {
             Section::Flow => "flow",
             Section::Findings => "findings",
             Section::Alternatives => "alternatives",
+            Section::Handover => "handover",
         }
     }
 
@@ -74,6 +85,7 @@ impl Section {
             Section::Flow => tr("Scenarios and flow"),
             Section::Findings => tr("Findings"),
             Section::Alternatives => tr("Alternatives"),
+            Section::Handover => tr("Hand-off"),
         }
     }
 
@@ -86,6 +98,7 @@ impl Section {
             Section::Flow => Some(c.scenarios.len()),
             Section::Findings => Some(c.findings.len()),
             Section::Alternatives => Some(c.alternatives.len()),
+            Section::Handover => Some(c.evidence.len()),
         }
     }
 }
@@ -116,12 +129,18 @@ pub(crate) struct Results {
     pub scenario_run: Option<Ran>,
     pub flow: Option<Ran>,
     pub checks: Option<Ran>,
+    /// The last `proto.stress`: the screens at other sizes and with other texts.
+    pub sizes: Option<Ran>,
+    /// The picture asked for of one of its problems.
+    pub picture: Option<sizes::Picture>,
     /// What the last `design.check.record` stored.
     pub recorded: Option<Ran>,
     /// The last `design.alternative.compare` shown, and its set.
     pub compare: Option<(String, Ran)>,
     /// What `proto.state.list` says about the declared states (asked when the file changed).
     pub states: Option<Ran>,
+    /// What `design.evidence.list` and `design.handover.get` say (asked when the file changed).
+    pub handover: Option<Ran>,
     /// The layers of required elements the file hides and declared states show, by element, and
     /// the document they were worked out for: worked out again only when the file changes, not
     /// on every frame.
@@ -137,8 +156,14 @@ impl Results {
     /// results are about: those that were up to date before it are about `now` too, so they
     /// aren't shown as being about an earlier state.
     fn carry_over(&mut self, before: &Arc<Document>, now: &Arc<Document>) {
-        let rans =
-            [self.scenario_run.as_mut(), self.flow.as_mut(), self.checks.as_mut(), self.compare.as_mut().map(|(_, r)| r), self.states.as_mut()];
+        let rans = [
+            self.scenario_run.as_mut(),
+            self.flow.as_mut(),
+            self.checks.as_mut(),
+            self.compare.as_mut().map(|(_, r)| r),
+            self.states.as_mut(),
+            self.sizes.as_mut(),
+        ];
         for ran in rans.into_iter().flatten() {
             if !ran.stale(before) {
                 ran.doc = now.clone();
@@ -177,14 +202,28 @@ pub(crate) enum FormKind {
     /// A required element of the brief: a new one, or the one with this id. 0 what must show;
     /// `checks[0]`: the selected layers are it, `checks[1]`: only on their screens.
     Required(Option<String>),
+    /// A scenario itself, a new one or the one with this id: 0 name, 1 what passing it shows;
+    /// [`Form::node`]: the screen it starts on.
+    Scenario(Option<String>),
+    /// One place of a scenario's walk, held in [`Form::step`]: 0 the step's note.
+    Step(String, steps::Place),
+    /// What somebody saw: 0 what they wanted to know, 1 what happened, 2 who saw it; pick 0 how it
+    /// was seen, pick 1 whether it was so. It is about the selected layers.
+    Evidence,
+    /// A version handed over: 0 its note.
+    Version,
 }
 
 /// A form open in the panel: one at a time, drawn where it belongs.
 pub(crate) struct Form {
     pub kind: FormKind,
-    pub text: [String; 5],
+    pub text: [String; 6],
     pub pick: [usize; 2],
     pub checks: Vec<(String, bool)>,
+    /// A layer the form is about.
+    pub node: Option<NodeId>,
+    /// The step being written ([`FormKind::Step`]).
+    pub(crate) step: Option<Box<steps::StepDraft>>,
     /// What the engine answered to the last submit, when it refused.
     pub error: Option<String>,
     /// Put the keyboard in the first field on the next frame.
@@ -193,7 +232,7 @@ pub(crate) struct Form {
 
 impl Form {
     pub(crate) fn new(kind: FormKind) -> Form {
-        Form { kind, text: Default::default(), pick: [0, 0], checks: Vec::new(), error: None, focus: true }
+        Form { kind, text: Default::default(), pick: [0, 0], checks: Vec::new(), node: None, step: None, error: None, focus: true }
     }
 
     pub(crate) fn with_text(mut self, slot: usize, value: &str) -> Form {
@@ -230,6 +269,9 @@ pub struct ContextUi {
     pub open: bool,
     pub section: Section,
     pub(crate) form: Option<Form>,
+    /// The control the keyboard was on when the form opened, and whether the form has closed
+    /// since: the keyboard goes back there.
+    opener: Option<(Id, bool)>,
     /// What the engine refused outside a form, and the entry it was about (`A1`, `brief`…).
     pub(crate) error: Option<(String, String)>,
     /// What the read-only commands answered, by the file (its uid) they were run on.
@@ -240,6 +282,10 @@ pub struct ContextUi {
     parked: BTreeMap<u64, Parked>,
     /// Scenarios whose steps are unfolded.
     pub(crate) unfolded: BTreeSet<String>,
+    /// What the canvas points out: a layer a pointer can't reach.
+    pub(crate) pointed: Option<reach::Pointed>,
+    /// A layer being chosen on the canvas for the open form or a repair.
+    pub(crate) picking: Option<steps::Picking>,
     /// The entry to point out (a link to it was followed), and whether to scroll to it still.
     pub(crate) highlight: Option<String>,
     pub(crate) scroll_to: bool,
@@ -350,6 +396,7 @@ pub fn open(app: &mut FigApp, section: Option<Section>) {
 pub fn close(app: &mut FigApp) {
     app.ui.context.open = false;
     app.ui.context.form = None;
+    app.ui.context.picking = None;
 }
 
 /// A UI request from `view.designContext {section?, on?}`.
@@ -391,6 +438,7 @@ pub(crate) fn go_to_entry(app: &mut FigApp, id: &str) {
         Some('F') => Section::Findings,
         Some('V') => Section::Alternatives,
         Some('R') => Section::Brief,
+        Some('E' | 'H') => Section::Handover,
         _ => return,
     };
     let ui = &mut app.ui.context;
@@ -449,13 +497,30 @@ pub(crate) fn part(ui: &mut Ui, label: &str, text: &str) {
 /// Text that goes somewhere when clicked.
 pub(crate) fn link(ui: &mut Ui, text: &str) -> Response {
     let t = Tokens::get(ui.ctx());
-    let resp = ui.add(egui::Label::new(egui::RichText::new(text).font(regular(11.0)).color(t.accent_text).underline()).wrap().sense(Sense::click()));
+    let label = egui::Label::new(egui::RichText::new(text).font(regular(11.0)).color(t.accent_text).underline()).sense(Sense::hover());
+    let size = ui.painter().layout_no_wrap(text.to_string(), regular(11.0), t.accent_text).size();
+    let (shown, takes) = if size.x < TARGET {
+        // "S1": what takes the click is wider than the text. As tall as the text, so that a row
+        // centres it like the longer links beside it.
+        let r = ui.allocate_ui(vec2(TARGET, size.y), |ui| {
+            ui.set_min_width(TARGET);
+            ui.add(label).rect
+        });
+        (r.inner, r.response.rect)
+    } else {
+        let r = ui.add(label.wrap()).rect;
+        (r, r)
+    };
+    // A line of text is 13 points tall: what takes the click reaches a little above and below it.
+    let takes = takes.expand2(vec2(0.0, ((TARGET - takes.height()) / 2.0).max(0.0)));
+    let resp = ui.interact(takes, ui.next_auto_id().with("link"), Sense::click());
+    ui.skip_ahead_auto_ids(1);
     crate::a11y::link(&resp, text);
     if resp.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
     if resp.has_focus() {
-        ui.painter().rect_stroke(resp.rect.expand(2.0), CornerRadius::same(3), Stroke::new(1.5, t.focus), StrokeKind::Outside);
+        ui.painter().rect_stroke(shown.expand(2.0), CornerRadius::same(3), Stroke::new(1.5, t.focus), StrokeKind::Outside);
     }
     resp
 }
@@ -614,8 +679,8 @@ pub(crate) fn layer_links(app: &mut FigApp, ui: &mut Ui, cx: &Cx, layers: &[Node
             let text = cx.name(*id).unwrap_or(&missing);
             // A layer and its remove button wrap together: the button never starts a line alone.
             let text_w = ui.painter().layout_no_wrap(text.to_string(), regular(11.0), Color32::WHITE).size().x;
-            let w = (text_w + if unlink { 22.0 } else { 0.0 } + 2.0).min(ui.max_rect().width());
-            ui.allocate_ui_with_layout(vec2(w, 18.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            let w = (text_w + if unlink { TARGET + 6.0 } else { 0.0 } + 2.0).min(ui.max_rect().width());
+            ui.allocate_ui_with_layout(vec2(w, TARGET), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 match cx.name(*id) {
                     Some(name) => {
@@ -629,7 +694,7 @@ pub(crate) fn layer_links(app: &mut FigApp, ui: &mut Ui, cx: &Cx, layers: &[Node
                 }
                 // Named after what it takes away: several in a row aren't heard alike (QC2-11).
                 let what = trf("Remove the link to {name}", &[("name", &text)]);
-                if unlink && icons::button(ui, Icon::Close, 16.0, false, &what).clicked() {
+                if unlink && icons::button(ui, Icon::Close, TARGET, false, &what).clicked() {
                     gone = Some(*id);
                 }
             });
@@ -720,6 +785,38 @@ pub(crate) fn stage(app: &mut FigApp, ui: &mut Ui, cx: &Cx) {
 
 /// Draw the panel.
 pub fn panel(app: &mut FigApp, ui: &mut Ui) {
+    let focused = ui.ctx().memory(|m| m.focused());
+    let (section, had_form) = (app.ui.context.section, app.ui.context.form.is_some());
+    draw(app, ui);
+    let state = &mut app.ui.context;
+    let has_form = state.form.is_some();
+    match state.opener {
+        Some((id, false)) if !has_form => {
+            state.opener = (section == state.section).then_some((id, true));
+            ui.ctx().request_repaint();
+        }
+        // Drawn once since the form closed: [`give_back`] had its turn.
+        Some((_, true)) if !had_form && !has_form => state.opener = None,
+        _ if has_form && !had_form => state.opener = focused.map(|id| (id, false)),
+        _ => {}
+    }
+}
+
+/// A form took the place of the button it was opened with. When it closes, that button is drawn
+/// again where it was and has the keyboard again: without this, a person working without a
+/// pointer starts over from the top of the window after every form.
+fn give_back(app: &mut FigApp, ui: &Ui) {
+    let ctx = ui.ctx();
+    let Some((id, true)) = app.ui.context.opener else { return };
+    let drawn = |id: Id| ctx.viewport(|v| v.this_pass.widgets.get(id).is_some());
+    let lost = ctx.memory(|m| m.focused()).is_none_or(|f| !drawn(f));
+    if crate::a11y::keyboard(ctx) && lost && drawn(id) {
+        ctx.memory_mut(|m| m.request_focus(id));
+        app.ui.nav.scroll_to = Some(id);
+    }
+}
+
+fn draw(app: &mut FigApp, ui: &mut Ui) {
     let t = Tokens::get(ui.ctx());
     let w = ui.available_width();
     app.ui.context.rect = Some(ui.max_rect());
@@ -765,12 +862,13 @@ pub fn panel(app: &mut FigApp, ui: &mut Ui) {
     widgets::separator(ui);
     let body = egui::ScrollArea::vertical().id_salt(("design_context", app.ui.context.section.id())).auto_shrink([false, false]).show(ui, |ui| {
         selected_layer(app, ui, &cx);
-        // The checks' and the simulator's messages come from the engine, in English (they are
-        // shared with AI agents): said once where they show, when the UI is in another language.
+        // What the simulator says comes from the engine, in English (it is shared with AI
+        // agents): said once where it shows, when the UI is in another language. What the rules
+        // find is said in the UI's language (`plain.rs`).
         let english = crate::i18n::current().is_none_or(|l| l.code == "en");
-        if !english && matches!(app.ui.context.section, Section::Flow | Section::Findings) {
+        if !english && app.ui.context.section == Section::Flow {
             ui.add_space(8.0);
-            pad(ui, |ui| quiet(ui, tr("Messages from the rules and the simulator are in English.")));
+            pad(ui, |ui| quiet(ui, tr("Messages from the simulator are in English.")));
         }
         match app.ui.context.section {
             Section::Brief => brief::show(app, ui, &cx),
@@ -779,8 +877,10 @@ pub fn panel(app: &mut FigApp, ui: &mut Ui) {
             Section::Flow => flow::show(app, ui, &cx),
             Section::Findings => findings::show(app, ui, &cx),
             Section::Alternatives => alternatives::show(app, ui, &cx),
+            Section::Handover => handover::show(app, ui, &cx),
         }
         ui.add_space(24.0);
+        give_back(app, ui);
         // Tab moved the keyboard to a control scrolled out of sight: bring it into view.
         crate::a11y::scroll_focus(&mut app.ui.nav, ui, crate::a11y::Region::Layers);
     });
@@ -896,6 +996,8 @@ pub fn inspect(app: &FigApp) -> Value {
             "findings": c.findings.len(),
             "openFindings": c.findings.iter().filter(|f| f.status == FindingStatus::Open).count(),
             "alternatives": c.alternatives.len(),
+            "evidence": c.evidence.len(),
+            "handovers": c.handovers.len(),
             // Sets with a choice an AI agent proposed (its decision is among `proposedDecisions`).
             "proposedChoices": c.alternatives.iter().filter(|v| v.proposal.is_some()).count(),
             // What waits for a person to accept: the proposed decisions and end states.
@@ -907,7 +1009,7 @@ pub fn inspect(app: &FigApp) -> Value {
             .as_array()
             .into_iter()
             .flatten()
-            .map(|r| json!({"id": r["id"], "passed": r["passed"], "failedStep": r["failedStep"], "failures": r["failures"]}))
+            .map(|r| json!({"id": r["id"], "passed": r["passed"], "failedStep": r["failedStep"], "failures": r["failures"], "outOfReach": reach::out_of_reach(r)}))
             .collect();
         json!({"passed": ran.result["passed"], "total": ran.result["total"], "failed": ran.result["failed"], "results": results, "simulated": ran.result["simulated"], "notModelled": ran.result["notModelled"], "stale": stale(ran)})
     });
@@ -947,7 +1049,10 @@ pub fn inspect(app: &FigApp) -> Value {
         "focusEntry": ui.focus_entry,
         "selected": ui.for_node.as_ref().map(|(node, ran)| json!({"node": node, "refs": ran.result})),
         "scenarioRun": scenario_run,
+        "picking": steps::is_picking(app),
+        "pointed": reach::pointed(app).map(|p| json!({"layer": p.target, "cover": p.cover, "point": p.point})),
         "flowCheck": flow,
+        "sizes": shown.and_then(|r| r.sizes.as_ref().map(|ran| sizes::inspect(ran, r.picture.as_ref(), stale(ran)))),
         "checks": checks,
         "recorded": shown.and_then(|r| r.recorded.as_ref()).map(|ran| &ran.result),
         "compare": compare,
@@ -972,6 +1077,10 @@ fn form_name(kind: &FormKind) -> &'static str {
         FormKind::Choose(..) => "choose",
         FormKind::State(..) => "state",
         FormKind::Required(_) => "required",
+        FormKind::Scenario(_) => "scenario",
+        FormKind::Step(..) => "step",
+        FormKind::Evidence => "evidence",
+        FormKind::Version => "version",
     }
 }
 

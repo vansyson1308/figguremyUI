@@ -1,10 +1,14 @@
 //! Behaviour tests of the design context commands: each command's result, its errors (which
 //! name the parameter), one undo step that restores the file exactly, and the file format.
 
+mod affordances;
 mod alternatives;
 mod checks;
 mod context;
+mod duplicates;
 mod findings;
+mod handover;
+mod impact;
 mod required;
 
 use figcraft_doc::{Document, NodeId};
@@ -106,7 +110,7 @@ fn strings(v: &Value) -> Vec<String> {
 }
 
 /// Every `design.*` command with whether it is an undo step: reading and checking never are.
-const COMMANDS: [(&str, bool); 32] = [
+const COMMANDS: [(&str, bool); 45] = [
     ("design.get", false),
     ("design.forNode", false),
     ("design.brief.set", true),
@@ -139,6 +143,19 @@ const COMMANDS: [(&str, bool); 32] = [
     ("design.alternative.compare", false),
     ("design.alternative.choose", true),
     ("design.alternative.remove", true),
+    ("design.impact", false),
+    ("design.duplicates", false),
+    ("design.consolidate.preview", false),
+    ("design.consolidate", true),
+    ("design.reusable", false),
+    ("design.waiting", false),
+    ("design.finding.reproduce", false),
+    ("design.evidence.simulate", true),
+    ("design.evidence.add", true),
+    ("design.evidence.list", false),
+    ("design.evidence.remove", true),
+    ("design.handover.get", false),
+    ("design.handover.keep", true),
 ];
 
 #[test]
@@ -155,7 +172,7 @@ fn every_design_command_is_registered_and_documents_its_parameters() {
     assert!(err(&mut s, "design.finding.add", json!({"kind": "judgement", "rule": "x", "mesage": "typo"})).contains("`mesage`"));
     assert_eq!(
         crate::cmd::param_names("design.alternative.create"),
-        Some(&["source", "name", "constraint", "intent", "set", "question", "constraints"][..])
+        Some(&["source", "name", "constraint", "changes", "intent", "set", "question", "constraints"][..])
     );
     assert_eq!(crate::cmd::param_names("design.check"), Some(&["scope", "rules"][..]));
 }

@@ -4,7 +4,8 @@
     python3 examples/build/build_examples.py --cli target/debug/figguremyui-cli --out examples
     python3 examples/build/build_examples.py --cli ... --out /tmp/x --only pantry-dashboard
 
-Each example is one function below (`signup_flow`, `pantry_dashboard`, `bike_repair_booking`) that
+Each example is one function below (`signup_flow`, `pantry_dashboard`, `bike_repair_booking`,
+`swim_signup_directions`, `gym_for_everyone`) that
 starts `figguremyui-cli --no-system-fonts mcp` (built-in fonts only, so the layout is the same on
 every machine), builds the file with `run_command`, `batch`, `create_node` and `set_properties` as
 an AI agent would, checks it, and saves it. The same binary gives the same bytes: nothing here
@@ -310,9 +311,10 @@ class Builder:
         if r.get("status") == "proposed":
             self.proposed_end_states.append(frame)
 
-    def decision(self, **kw):
+    def decision(self, wait=False, **kw):
+        """`wait`: nobody has reviewed it, so accept_as_maintainer() leaves it a proposal."""
         r = self.m.run("design.decision.add", kw)
-        if r.get("status") == "proposed":
+        if r.get("status") == "proposed" and not wait:
             self.proposed_decisions.append(r["id"])
         return r["id"]
 
@@ -415,7 +417,7 @@ def make_button(b, x, y, width=342, name="Button", hug=False):
             f = b.frame(name=vname, layout="horizontal", padding=pad, fill=fill, radius=12 if not hug else 10, w=width, h=52,
                         x=cx, y=cy, align="center", cross="center", sizing=("hug" if hug else "fixed", "hug"),
                         extra={"minHeight": 44 if hug else 52, "minWidth": 44})
-            b.text(f, "Button", "Label", color, name="label", align="center")
+            b.text(f, "Button", "Label", color, name="label", align="center", fill_width=not hug)
             return f
         return build
 
@@ -428,12 +430,13 @@ def make_button(b, x, y, width=342, name="Button", hug=False):
     return s, v
 
 
-def make_text_button(b, x, y):
+def make_text_button(b, x, y, wraps=False):
     """Text button: a link-like action with a 44 px tall target. No left padding, so its text lines
-    up with the text above and below it."""
+    up with the text above and below it. `wraps`: a copy that fills its column puts a long or
+    enlarged label on more lines."""
     f = b.frame(name="Text button", layout="horizontal", padding=[12, 12, 12, 0], w=80, h=44, x=x, y=y,
-                align="center", cross="center", sizing=("hug", "hug"), extra={"minHeight": 44, "minWidth": 44})
-    b.text(f, "Action", "Label", "accent", name="label")
+                align="min" if wraps else "center", cross="center", sizing=("hug", "hug"), extra={"minHeight": 44, "minWidth": 44})
+    b.text(f, "Action", "Label", "accent", name="label", fill_width=wraps)
     return b.m.run("component.create", {"ids": [f]})["id"]
 
 
@@ -559,8 +562,9 @@ def signup_flow(b):
     xs = [0, 470, 940, 1410]
 
     def screen(name, x, padding=(24, 24, 32, 24)):
+        # Scrolls once longer or enlarged text needs more than the screen.
         return b.frame(name=name, layout="vertical", gap=24, padding=list(padding), fill="surface", w=W, h=H, x=x, y=0,
-                       align="spaceBetween", clip=True)
+                       align="spaceBetween", clip=True, extra={"overflow": "vertical"})
 
     def column(parent, name, gap=16):
         return b.frame(parent, name, layout="vertical", gap=gap, sizing=("fill", "hug"))
@@ -615,10 +619,11 @@ def signup_flow(b):
                         "0900 000 123", "Cần số điện thoại hoặc email để gửi mã xác nhận.", "contact_state")
     age = column(fbody, "Age group", gap=8)
     b.text(age, "Nhóm tuổi", "Label", "text", name="Label", fill_width=True)
-    seg_row = b.frame(age, "Segments", layout="horizontal", gap=8, sizing=("fill", "hug"))
+    # As wide as their labels, on a second row when they need one.
+    seg_row = b.frame(age, "Segments", layout="horizontal", gap=8, wrap=True, cross_gap=8, sizing=("fill", "hug"))
     segs = []
     for label, var in (("6–11 tuổi", "age_child"), ("12–17 tuổi", "age_teen"), ("Từ 18 tuổi", "age_adult")):
-        i = b.instance(chip, seg_row, name="Age " + label, sizing=("fill", "hug"))
+        i = b.instance(chip, seg_row, name="Age " + label, sizing=("hug", "hug"))
         b.override(i, "label", label)
         b.bind(i, "componentProperties/Selected", var)
         segs.append((i, label, var))
@@ -889,16 +894,25 @@ NB = "\u00a0"  # a no-break space keeps a number with its unit
 LONG_ITEM = ("Rolled oats, wholegrain, 1" + NB + "kg bags (donated in bulk by the Riverside Bakery co-op; repack into 500" + NB
              + "g portions before shelving)")
 LOW_STOCK = [
-    # (name in the list, short name for the detail, left, usual, next delivery)
-    (LONG_ITEM, "Rolled oats, wholegrain", "4 bags left", "Usually 30 bags", "Next delivery: Thursday morning"),
-    ("Tinned chickpeas, 400" + NB + "g", "Tinned chickpeas", "7 tins left", "Usually 60 tins", "Next delivery: none booked"),
-    ("Long-life milk, 1" + NB + "L", "Long-life milk", "5 cartons left", "Usually 40 cartons", "Next delivery: Friday afternoon"),
-    ("Nappies, size" + NB + "4", "Nappies, size" + NB + "4", "3 packs left", "Usually 12 packs", "Next delivery: none booked"),
-    ("Rice, 2" + NB + "kg", "Rice, 2" + NB + "kg", "6 bags left", "Usually 25 bags", "Next delivery: Thursday morning"),
+    # (name in the list, short name for the detail, left, usual, unit, next delivery), the smallest share left first
+    ("Tinned chickpeas, 400" + NB + "g", "Tinned chickpeas", 7, 60, "tins", "Next delivery: none booked"),
+    ("Long-life milk, 1" + NB + "L", "Long-life milk", 5, 40, "cartons", "Next delivery: Friday afternoon"),
+    (LONG_ITEM, "Rolled oats, wholegrain", 4, 30, "bags", "Next delivery: Thursday morning"),
+    ("Rice, 2" + NB + "kg", "Rice, 2" + NB + "kg", 6, 25, "bags", "Next delivery: Thursday morning"),
+    ("Nappies, size" + NB + "4", "Nappies, size" + NB + "4", 3, 12, "packs", "Next delivery: none booked"),
 ]
+
+
+def item_left(item):
+    return "%d %s left" % (item[2], item[4])
+
+
+def item_usual(item):
+    return "Usually %d %s" % (item[3], item[4])
+
+
 KPIS = [
     ("Items in stock", "412", "across 58 products"),
-    ("Low on stock", "5", "below a week's need"),
     ("Families served this week", "138", "up 9 on last week"),
     ("Volunteers on shift today", "6", "2 more needed at 4 pm"),
 ]
@@ -908,6 +922,10 @@ KPI_LOADING = "—"
 # dashboard grows tall at phone width; frames read top to bottom, so it stays first).
 COMPONENTS_X = 2060
 COMPONENTS_Y = 520
+
+
+# How long the bar beside a count is when the shelf is as full as usual.
+LEVEL = 72
 
 
 def pantry_dashboard(b):
@@ -927,15 +945,17 @@ def pantry_dashboard(b):
         ("fail_switch", "string", "No"),
         ("updated_text", "string", "Syncing with the stock sheet…"),
         ("detail_name", "string", LOW_STOCK[0][1]),
-        ("detail_left", "string", LOW_STOCK[0][2]),
-        ("detail_usual", "string", LOW_STOCK[0][3]),
-        ("detail_next", "string", LOW_STOCK[0][4]),
-    ] + [("kpi_%d" % n, "string", KPI_LOADING) for n in range(1, len(KPIS) + 1)])
+        ("detail_left", "string", item_left(LOW_STOCK[0])),
+        ("detail_usual", "string", item_usual(LOW_STOCK[0])),
+        ("detail_next", "string", LOW_STOCK[0][5]),
+    ] + [("row_%d" % n, "string", "No") for n in range(1, len(LOW_STOCK) + 1)] + [("kpi_%d" % n, "string", KPI_LOADING) for n in range(1, len(KPIS) + 1)])
     m.run("proto.settings", {"device": "Desktop"})
 
     # Components, under the dashboard.
     button, _ = make_button(b, COMPONENTS_X, COMPONENTS_Y, hug=True)
-    chip, _ = make_chip(b, COMPONENTS_X + 600, COMPONENTS_Y, name="FilterChip", width=170)
+    chip, chips = make_chip(b, COMPONENTS_X + 600, COMPONENTS_Y, name="FilterChip", width=170)
+    for c in chips.values():
+        b.set(b.child(c, "label"), {"sizingH": "fill", "textAutoResize": "height", "textAlign": "center"})
 
     def toggle(on):
         def build(vname, cx, cy):
@@ -944,29 +964,47 @@ def pantry_dashboard(b):
             track = b.frame(f, "Track", layout="horizontal", padding=[2, 2, 2, 2], fill="accent" if on else "border", radius=10,
                             w=36, h=20, align="max" if on else "min", cross="center")
             b.frame(track, "Knob", fill="surface", radius=8, w=16, h=16)
-            b.text(f, "Toggle", "Label", "text", name="label")
+            b.text(f, "Toggle", "Label", "text", name="label", fill_width=True)
             return f
         return build
 
     switch, _ = b.variant_set("Toggle", COMPONENTS_X + 1100, COMPONENTS_Y, [("On=No", toggle(False)), ("On=Yes", toggle(True))])
 
-    kpi_main = b.frame(name="KpiCard", layout="vertical", gap=4, padding=[20, 20, 20, 20], fill="surface", stroke="divider",
-                       radius=12, w=240, h=120, x=COMPONENTS_X, y=COMPONENTS_Y + 160, sizing=("fixed", "hug"))
-    b.text(kpi_main, "Label", "Caption", "muted", name="label", fill_width=True)
-    b.text(kpi_main, "0", "Display", "text", name="value", fill_width=True)
-    b.text(kpi_main, "Note", "Caption", "muted", name="note", fill_width=True)
+    # A figure stands on the page, under a hairline: the panel is kept for what is acted on, the list.
+    kpi_main = b.frame(name="KpiFigure", layout="vertical", gap=12, w=240, h=100, x=COMPONENTS_X, y=COMPONENTS_Y + 160,
+                       sizing=("fixed", "hug"))
+    b.frame(kpi_main, "hairline", fill="divider", h=1, sizing=("fill", "fixed"))
+    kpi_text = b.frame(kpi_main, "Figure", layout="vertical", gap=2, sizing=("fill", "hug"))
+    b.text(kpi_text, "Label", "Caption", "muted", name="label", fill_width=True)
+    b.text(kpi_text, "0", "Title", "text", name="value", fill_width=True)
+    b.text(kpi_text, "Note", "Caption", "muted", name="note", fill_width=True)
     kpi = m.run("component.create", {"ids": [kpi_main]})["id"]
 
-    row_main = b.frame(name="StockRow", layout="horizontal", gap=12, padding=[12, 12, 12, 12], fill="surface", radius=8,
-                       w=640, h=48, x=COMPONENTS_X + 320, y=COMPONENTS_Y + 160, cross="center", wrap=True, cross_gap=4, sizing=("fixed", "hug"),
-                       extra={"minHeight": 48})
-    b.text(row_main, "Item", "Body", "text", name="name", fill_width=True, extra={"minWidth": 160})
-    status = b.frame(row_main, "Status", layout="horizontal", gap=8, cross="center", sizing=("hug", "hug"))
-    b.text(status, "0 left", "Label", "text", name="left")
-    badge = b.frame(status, "Badge", layout="horizontal", padding=[4, 10, 4, 10], fill="warn_soft", radius=12,
-                    sizing=("hug", "hug"))
-    b.text(badge, "Low", "Caption", "warn", name="badge", extra={"fontStyle": "SemiBold"})
-    row = m.run("component.create", {"ids": [row_main]})["id"]
+    def stock_row(picked):
+        """StockRow: Selected=No|Yes. The number ends and its unit starts at the same place in every
+        row, so counts are read down; a bar at the edge marks the row last opened."""
+
+        def build(vname, cx, cy):
+            f = b.frame(name=vname, layout="horizontal", w=640, h=52, x=cx, y=cy, fill="accent_soft" if picked else "surface",
+                        sizing=("fixed", "hug"), extra={"minHeight": 52})
+            body = b.frame(f, "body", layout="horizontal", gap=12, padding=[14, 12, 14, 16], cross="center", wrap=True, cross_gap=6,
+                           sizing=("fill", "hug"))
+            b.text(body, "Item", "Body", "text", name="name", fill_width=True, extra={"minWidth": 160})
+            count = b.frame(body, "Count", layout="horizontal", gap=6, cross="center", sizing=("hug", "hug"))
+            number = b.frame(count, "number", layout="horizontal", align="max", w=28, h=24, sizing=("hug", "hug"), extra={"minWidth": 28})
+            b.text(number, "0", "Heading", "text", name="left")
+            unit = b.frame(count, "unit", layout="horizontal", w=96, h=18, sizing=("hug", "hug"), extra={"minWidth": 96})
+            b.text(unit, "of 0", "Caption", "muted", name="usual")
+            level = b.frame(body, "Level", fill="disabled", radius=3, w=LEVEL, h=6, clip=True)
+            b.frame(level, "level left", fill="warn", radius=3, w=LEVEL / 4, h=6, x=0, y=0)
+            # Out of the flow and held by the row's top and bottom, so it is as tall as the row.
+            mark = b.frame(f, "mark", fill="accent" if picked else None, w=4, h=52, x=0, y=0)
+            b.set(mark, {"absolute": True, "constraints": {"horizontal": "left", "vertical": "topBottom"}})
+            b.set(mark, {"x": 0, "y": 0})
+            return f
+        return build
+
+    row, _ = b.variant_set("StockRow", COMPONENTS_X + 320, COMPONENTS_Y + 160, [("Selected=No", stock_row(False)), ("Selected=Yes", stock_row(True))])
 
     def btn(parent, label, name):
         i = b.instance(button, parent, name=name)
@@ -978,21 +1016,11 @@ def pantry_dashboard(b):
                    x=0, y=0, sizing=("fixed", "hug"), clip=True, extra={"minHeight": 900})
     header = b.frame(dash, "Header", layout="horizontal", gap=16, wrap=True, cross_gap=12, cross="center",
                      sizing=("fill", "hug"))
-    titles = b.frame(header, "Titles", layout="vertical", gap=4, sizing=("fill", "hug"), extra={"minWidth": 280})
-    b.text(titles, "Community pantry stock", "Display", "text", name="Title", fill_width=True)
-    b.text(titles, "Hillside Community Pantry (fictional) · simulated data, no backend", "Caption", "muted", name="Subtitle",
-           fill_width=True)
+    titles = b.frame(header, "Titles", layout="vertical", gap=4, sizing=("fill", "hug"), extra={"minWidth": 240})
+    b.text(titles, "Community pantry stock", "Title", "text", name="Title", fill_width=True)
     updated = b.text(titles, "Syncing with the stock sheet…", "Caption", "muted", name="Updated", fill_width=True)
     b.bind(updated, "characters", "updated_text")
-    actions = b.frame(header, "Actions", layout="horizontal", gap=8, wrap=True, cross_gap=8, cross="center", align="max",
-                      sizing=("fill", "hug"), extra={"minWidth": 280})
-    filt = b.instance(chip, actions, name="Only out of stock")
-    b.override(filt, "label", "Only out of stock")
-    b.bind(filt, "componentProperties/Selected", "filter_chip")
-    fail = b.instance(switch, actions, name="Simulate a failed sync")
-    b.override(fail, "label", "Simulate a failed sync")
-    b.bind(fail, "componentProperties/On", "fail_switch")
-    refresh = btn(actions, "Refresh", "Refresh")
+    refresh = btn(header, "Refresh", "Refresh")
 
     banner = b.frame(dash, "Error banner", layout="horizontal", gap=12, wrap=True, cross_gap=8, padding=[12, 16, 12, 16],
                      fill="danger_soft", radius=12, cross="center", sizing=("fill", "hug"))
@@ -1001,38 +1029,34 @@ def pantry_dashboard(b):
     retry = btn(banner, "Retry", "Retry")
     b.bind(banner, "visible", "is_error")
 
-    kpis = b.frame(dash, "KPIs", layout="horizontal", gap=16, wrap=True, cross_gap=16, sizing=("fill", "hug"))
-    kpi_values = []
-    for n, (label, value, note) in enumerate(KPIS, start=1):
-        i = b.instance(kpi, kpis, name="KPI " + label, sizing=("fill", "hug"))
-        # 226: four across from 1024 px (4 × 226 + 3 gaps of 16 fit in 1024 less the padding),
-        # two at 768 (three don't fit), one at 360 (QC2-03: 240 gave 3 + 1 at 1024).
-        b.set(i, {"minWidth": 226})
-        b.override(i, "label", label)
-        b.override(i, "value", value)
-        b.override(i, "note", note)
-        # A placeholder while the count loads, the number once it has.
-        v = b.child(i, "value")
-        b.bind(v, "characters", "kpi_%d" % n)
-        kpi_values.append(v)
-
     main = b.frame(dash, "Main", layout="horizontal", gap=24, wrap=True, cross_gap=24, sizing=("fill", "hug"))
-    content = b.frame(main, "Low stock", layout="vertical", gap=12, padding=[20, 20, 20, 20], fill="surface", radius=12,
+    content = b.frame(main, "Low stock", layout="vertical", gap=12, padding=[20, 20, 20, 20], fill="surface", radius=8,
                       sizing=("fill", "hug"), extra={"minWidth": 280})
-    b.text(content, "Low on stock", "Heading", "text", name="Heading", fill_width=True)
-    b.text(content, "Below a week's need at the current pace. Select a row for details.", "Caption", "muted", name="Hint",
+    top = b.frame(content, "List heading", layout="horizontal", gap=12, wrap=True, cross_gap=8, cross="center", sizing=("fill", "hug"))
+    words = b.frame(top, "Words", layout="vertical", gap=2, sizing=("fill", "hug"), extra={"minWidth": 200})
+    b.text(words, "Low on stock", "Heading", "text", name="Heading", fill_width=True)
+    b.text(words, "Below a week's need, the emptiest shelf first. Select a row for details.", "Caption", "muted", name="Hint",
            fill_width=True)
+    # As wide as drawn while it fits, its label on two lines when enlarged text needs them.
+    filt = b.instance(chip, top, name="Only out of stock", sizing=("fill", "hug"))
+    b.set(filt, {"minWidth": 170, "maxWidth": 170})
+    b.override(filt, "label", "Only out of stock")
+    b.bind(filt, "componentProperties/Selected", "filter_chip")
     skeleton = b.frame(content, "Loading", layout="vertical", gap=8, sizing=("fill", "hug"))
     for n in range(3):
         b.frame(skeleton, "Placeholder row", fill="canvas", radius=8, h=48, sizing=("fill", "fixed"))
     b.text(skeleton, "Loading the latest count…", "Caption", "muted", name="Loading text", fill_width=True)
     b.bind(skeleton, "visible", "is_loading")
-    listing = b.frame(content, "List", layout="vertical", gap=4, sizing=("fill", "hug"))
+    # The gap between rows shows the list's own fill: hairlines, not boxes.
+    listing = b.frame(content, "List", layout="vertical", gap=1, fill="divider", sizing=("fill", "hug"))
     rows = []
-    for name, short, left, usual, nxt in LOW_STOCK:
-        i = b.instance(row, listing, name="Row " + short, sizing=("fill", "hug"))
-        b.override(i, "name", name)
-        b.override(i, "left", left)
+    for n, item in enumerate(LOW_STOCK, start=1):
+        i = b.instance(row, listing, name="Row " + item[1], sizing=("fill", "hug"))
+        b.override(i, "name", item[0])
+        b.override(i, "left", str(item[2]))
+        b.override(i, "usual", "of %d %s" % (item[3], item[4]))
+        b.set(b.child(i, "level left"), {"width": round(LEVEL * item[2] / item[3], 1)})
+        b.bind(i, "componentProperties/Selected", "row_%d" % n)
         rows.append(i)
     b.bind(listing, "visible", "show_list")
     empty = b.frame(content, "Empty state", layout="vertical", gap=8, padding=[24, 16, 24, 16], fill="canvas", radius=8,
@@ -1045,17 +1069,39 @@ def pantry_dashboard(b):
 
     side = b.frame(main, "Side panel", layout="vertical", gap=16, sizing=("fill", "hug"),
                    extra={"minWidth": 280, "maxWidth": 440})
-    deliveries = b.frame(side, "Deliveries", layout="vertical", gap=8, padding=[20, 20, 20, 20], fill="surface", radius=12,
-                         sizing=("fill", "hug"))
+    deliveries = b.frame(side, "Deliveries", layout="vertical", gap=8, padding=[20, 0, 8, 0], sizing=("fill", "hug"))
     b.text(deliveries, "Deliveries this week", "Heading", "text", name="Heading", fill_width=True)
     for line in ("Tue · Riverside Bakery co-op · 40 loaves", "Thu · Weekly food bank run · oats, rice, chickpeas",
                  "Fri · School drive · milk and nappies"):
         b.text(deliveries, line, "Body", "text", name="Delivery", fill_width=True)
-    notes = b.frame(side, "Shift notes", layout="vertical", gap=8, padding=[20, 20, 20, 20], fill="surface", radius=12,
-                    sizing=("fill", "hug"))
+    notes = b.frame(side, "Shift notes", layout="vertical", gap=8, sizing=("fill", "hug"))
     b.text(notes, "Shift notes", "Heading", "text", name="Heading", fill_width=True)
     b.text(notes, "Fresh produce goes out first. Check dates on the bottom shelf before restocking, and log anything "
                   "past its date in the waste sheet.", "Body", "muted", name="Note", fill_width=True)
+
+    # -- The rest of the week in three figures, after the list they give context to
+    kpis = b.frame(dash, "KPIs", layout="horizontal", gap=16, wrap=True, cross_gap=16, sizing=("fill", "hug"))
+    kpi_values = []
+    for n, (label, value, note) in enumerate(KPIS, start=1):
+        i = b.instance(kpi, kpis, name="KPI " + label, sizing=("fill", "hug"))
+        # 200: three across from 696 px (3 × 200 + 2 gaps of 16 and the padding), one at 360.
+        b.set(i, {"minWidth": 200})
+        b.override(i, "label", label)
+        b.override(i, "value", value)
+        b.override(i, "note", note)
+        # A placeholder while the count loads, the number once it has.
+        v = b.child(i, "value")
+        b.bind(v, "characters", "kpi_%d" % n)
+        kpi_values.append(v)
+
+    # -- What belongs to the prototype and not to the product, at the end
+    about = b.frame(dash, "Prototype", layout="horizontal", gap=16, wrap=True, cross_gap=8, cross="center", sizing=("fill", "hug"))
+    b.text(about, "Hillside Community Pantry (fictional) · simulated data, no backend", "Caption", "muted", name="Note",
+           fill_width=True, extra={"minWidth": 240})
+    fail = b.instance(switch, about, name="Simulate a failed sync", sizing=("fill", "hug"))
+    b.set(fail, {"minWidth": 224, "maxWidth": 224})
+    b.override(fail, "label", "Simulate a failed sync")
+    b.bind(fail, "componentProperties/On", "fail_switch")
 
     # -- Overlays: the sync toast and an item's details
     toast = b.frame(name="Sync toast", layout="horizontal", gap=10, padding=[14, 18, 14, 18], fill="text", radius=12, w=320, h=52,
@@ -1064,9 +1110,9 @@ def pantry_dashboard(b):
     detail = b.frame(name="Item detail", layout="vertical", gap=12, padding=[24, 24, 24, 24], fill="surface", radius=16,
                      w=420, h=300, x=1540, y=120, sizing=("fixed", "hug"))
     d_name = b.text(detail, LOW_STOCK[0][1], "Title", "text", name="Name", fill_width=True)
-    d_left = b.text(detail, LOW_STOCK[0][2], "Heading", "warn", name="Left", fill_width=True)
-    d_usual = b.text(detail, LOW_STOCK[0][3], "Body", "muted", name="Usual", fill_width=True)
-    d_next = b.text(detail, LOW_STOCK[0][4], "Body", "text", name="Next delivery", fill_width=True)
+    d_left = b.text(detail, item_left(LOW_STOCK[0]), "Heading", "warn", name="Left", fill_width=True)
+    d_usual = b.text(detail, item_usual(LOW_STOCK[0]), "Body", "muted", name="Usual", fill_width=True)
+    d_next = b.text(detail, LOW_STOCK[0][5], "Body", "text", name="Next delivery", fill_width=True)
     for t, var in ((d_name, "detail_name"), (d_left, "detail_left"), (d_usual, "detail_usual"), (d_next, "detail_next")):
         b.bind(t, "characters", var)
     b.text(detail, "Simulated: these numbers aren't read from a real stock sheet.", "Caption", "muted", name="Note",
@@ -1115,11 +1161,12 @@ def pantry_dashboard(b):
                 when(("is_ready", state("empty", empty_=True)))]),
     ))
     b.on(clear, "onClick", [set_var("filter_on", False), set_var("filter_chip", "No")] + state("ready", ready=True, show=True))
-    for i, (name, short, left, usual, nxt) in zip(rows, LOW_STOCK):
-        b.on(i, "onClick", [set_var("detail_name", short), set_var("detail_left", left), set_var("detail_usual", usual),
-                            set_var("detail_next", nxt),
-                            {"type": "openOverlay", "dest": detail, "position": "center", "close_on_outside": True,
-                             "background": "#1B243066"}])
+    # The row opened stays marked, so the eye comes back to it when the panel closes.
+    for n, (i, item) in enumerate(zip(rows, LOW_STOCK), start=1):
+        b.on(i, "onClick", [set_var("row_%d" % k, "Yes" if k == n else "No") for k in range(1, len(rows) + 1)]
+             + [set_var("detail_name", item[1]), set_var("detail_left", item_left(item)), set_var("detail_usual", item_usual(item)),
+                set_var("detail_next", item[5]),
+                {"type": "openOverlay", "dest": detail, "position": "center", "close_on_outside": True, "background": "#1B243066"}])
     b.on(close, "onClick", {"type": "closeOverlay"})
     m.run("proto.flow.add", {"start": dash, "name": "Pantry stock"})
 
@@ -1161,19 +1208,20 @@ def pantry_dashboard(b):
                "A volunteer checks when oats are next delivered, then clicks beside the panel to get back to the list.",
                [
                    load,
-                   click(rows[0], "Selects the oats row.", {"overlays": [detail],
-                                                           "text": [{"node": d_name, "equals": LOW_STOCK[0][1]},
-                                                                    {"node": d_next, "equals": LOW_STOCK[0][4]}]}),
+                   click(rows[2], "Selects the oats row.", {"overlays": [detail],
+                                                           "text": [{"node": d_name, "equals": LOW_STOCK[2][1]},
+                                                                    {"node": d_next, "equals": LOW_STOCK[2][5]}]}),
                    {"type": "clickOutside", "note": "Clicks on the dimmed page beside the panel.", "expect": {"overlays": []}},
                ],
-               {"overlays": [], "visible": [listing]})
+               {"overlays": [], "visible": [listing],
+                "variants": [{"instance": rows[2], "variant": "Selected=Yes"}, {"instance": rows[0], "variant": "Selected=No"}]})
     b.scenario("Row detail closes with its button", dash,
                "A volunteer looks up the chickpeas and closes the panel with its Close button.",
                [
                    load,
-                   click(rows[1], "Selects the chickpeas row.", {"overlays": [detail],
-                                                                "text": [{"node": d_name, "equals": LOW_STOCK[1][1]},
-                                                                         {"node": d_left, "equals": LOW_STOCK[1][2]}]}),
+                   click(rows[0], "Selects the chickpeas row.", {"overlays": [detail],
+                                                                "text": [{"node": d_name, "equals": LOW_STOCK[0][1]},
+                                                                         {"node": d_left, "equals": item_left(LOW_STOCK[0])}]}),
                    click(close, "Taps “Close”.", {"overlays": []}),
                ],
                {"overlays": []})
@@ -1187,7 +1235,7 @@ def pantry_dashboard(b):
         "job": "See at a glance what is running low, why, and when more is coming, and spot when the numbers can't be trusted.",
         "context": "Start of a shift at the storeroom laptop, or on a phone between the shelves; the stock sheet sync is "
                    "sometimes slow or fails on the pantry's wifi.",
-        "content": "Four headline numbers, the low-stock list with how many are left, deliveries this week, shift notes, and "
+        "content": "The low-stock list with how many are left of how many, three figures for the week, deliveries this week, shift notes, and "
                    "what to do when the sync fails.",
         "format": "One responsive desktop frame (designed at 1440×900, checked from 360 to 1440 wide) shown in a browser. A "
                   "prototype: the data is simulated and there is no backend; a toggle stands in for a failing network.",
@@ -1202,7 +1250,7 @@ def pantry_dashboard(b):
     b.assumption("Most checks happen on the storeroom laptop, so the desktop width is the one to design first.", [dash])
     b.assumption("Five or so low items at a time is normal; the list doesn't need search or paging yet.", [listing])
     b.decision(title="One responsive frame, not a separate phone layout",
-               rationale="Wrapping rows with minimum widths let the KPI cards stack (four, two, then one per row) and the "
+               rationale="Wrapping rows with minimum widths let the figures stack (three, then one per row) and the "
                          "side panel move under the list when the frame is narrower than 648 px (two 280 px columns, the "
                          "24 px gap and the padding), so one frame covers 360 to 1440 px and nothing is kept in step by "
                          "hand. Between 648 and about 1000 px the list and the panel share the width.",
@@ -1214,10 +1262,18 @@ def pantry_dashboard(b):
                rejected="Clearing the list on error (nothing to work from); a modal error (blocks the whole page).",
                assumptions=[a1], links=[banner, retry])
     b.decision(title="Item details open in a panel over the list",
-               rationale="The volunteer keeps their place in the list; a click beside the panel or Close returns to it.",
+               rationale="The volunteer keeps their place in the list; a click beside the panel or Close returns to it, and the "
+                         "row that was opened stays marked.",
                rejected="A separate item page (loses the place in the list); expanding the row in place (pushes the rest "
                         "of the list down at phone width).",
                links=[detail])
+    b.decision(wait=True,
+               title="The list comes before the figures, and only the list is a panel",
+               rationale="What is low is what a volunteer came for: on a phone stacked figures pushed it off the first "
+                         "screen. The figures stand on the page under hairlines, so the one panel is the thing to act on.",
+               rejected="A row of number cards on top (the same weight for what is acted on and what is only context); a "
+                        "figure counting the low items (the list right above it already shows them).",
+               links=[content, kpis])
     # -- Where time passes: the dashboard waits for the stock sheet, can have nothing to list, and
     # can fail to sync.
     b.state(dash, "loading", {"node": skeleton}, "The count is being fetched from the stock sheet: placeholder rows.")
@@ -1317,8 +1373,9 @@ def bike_repair_booking(b):
     xs = [0, 470, 940, 1410]
 
     def screen(name, x, padding=(12, 24, 32, 24)):
+        # Scrolls once longer or enlarged text needs more than the screen.
         return b.frame(name=name, layout="vertical", gap=24, padding=list(padding), fill="surface", w=W, h=H, x=x, y=0,
-                       align="spaceBetween", clip=True)
+                       align="spaceBetween", clip=True, extra={"overflow": "vertical"})
 
     def column(parent, name, gap=16):
         return b.frame(parent, name, layout="vertical", gap=gap, sizing=("fill", "hug"))
@@ -1381,10 +1438,11 @@ def bike_repair_booking(b):
     def chip_row(parent, title, options, prefix, var, has):
         col = column(parent, title, gap=8)
         b.text(col, title, "Label", "text", name="Label", fill_width=True)
-        row = b.frame(col, "Options", layout="horizontal", gap=8, sizing=("fill", "hug"))
+        # As wide as their labels, on a second row when they need one: a time is never split in two.
+        row = b.frame(col, "Options", layout="horizontal", gap=8, wrap=True, cross_gap=8, sizing=("fill", "hug"))
         ids = []
         for n, label in enumerate(options, start=1):
-            i = b.instance(chip, row, name="%s %s" % (title, label), sizing=("fill", "hug"))
+            i = b.instance(chip, row, name="%s %s" % (title, label), sizing=("hug", "hug"))
             b.override(i, "label", label)
             b.bind(i, "componentProperties/Selected", "%s_%d" % (prefix, n))
             ids.append(i)
@@ -1608,6 +1666,835 @@ def bike_repair_booking(b):
 
 
 # ---------------------------------------------------------------------------------------------
+# 4. Swimming sign-up, three directions: the same classes, fields and button; what comes first differs
+# ---------------------------------------------------------------------------------------------
+
+SWIM_CLASSES = [
+    # (name, time, days and ages, places, full)
+    ("Làm quen nước", "18:00–18:45", "Thứ Ba và thứ Năm · 6–11 tuổi", "Còn 4 chỗ", False),
+    ("Bơi ếch cơ bản", "19:00–19:45", "Thứ Tư và thứ Sáu · 12–17 tuổi", "Còn 2 chỗ", False),
+    ("Bơi sải cơ bản", "07:30–09:00", "Thứ Bảy · từ 18 tuổi", "Hết chỗ", True),
+]
+SWIM_PICK = "Hãy chọn một lớp còn chỗ."
+SWIM_FULL = "Bơi sải cơ bản đã đủ người. Hai lớp còn lại vẫn còn chỗ."
+
+
+def picked_tick(b, parent, color):
+    """The mark of the class picked, so that it doesn't show by colour alone."""
+    box = b.frame(parent, "picked", w=18, h=18)
+    b.node("vector", box, "tick", {"fill": "none", "stroke": {"$var": "Theme/" + color}, "strokeWeight": 2.5, "strokeCap": "round",
+                                   "strokeJoin": "round"}, path="M3 9.5 L7 13.5 L15 5", x=0, y=0)
+
+
+def make_class_row(b, x, y, width=342):
+    """Class row: Selected=No|Yes and Full. The name leads, the time stands at the right edge, so
+    both columns are read down."""
+
+    def variant(kind):
+        def build(vname, cx, cy):
+            on, full = kind == "Yes", kind == "Full"
+            f = b.frame(name=vname, layout="vertical", gap=2, padding=[11, 13, 11, 13] if on else [12, 14, 12, 14], w=width, h=80, x=cx, y=cy,
+                        fill="accent_soft" if on else "canvas" if full else "surface",
+                        stroke="accent" if on else "divider" if full else "border", radius=10, sizing=("fixed", "hug"),
+                        extra={"strokeWeight": 2 if on else 1, "minHeight": 44})
+            top = b.frame(f, "top", layout="horizontal", gap=8, wrap=True, cross_gap=0, sizing=("fill", "hug"))
+            ink = "muted" if full else "text"
+            b.text(top, "Class", "Heading", ink, name="name", fill_width=True, extra={"minWidth": 140})
+            b.text(top, "00:00–00:00", "Heading", ink, name="time")
+            b.text(f, "Days and ages", "Caption", "muted", name="details", fill_width=True)
+            last = b.frame(f, "bottom", layout="horizontal", gap=6, cross="center", sizing=("fill", "hug"))
+            if on:
+                picked_tick(b, last, "accent")
+            b.text(last, "Places", "Caption", "muted" if full else "accent", name="places", fill_width=True)
+            return f
+        return build
+
+    return b.variant_set("Class row", x, y, [("Selected=" + k, variant(k)) for k in ("No", "Yes", "Full")])
+
+
+def make_lane(b, x, y, width=390):
+    """Lane: Selected=No|Yes and Full. A class as a lane of the pool, the time first and largest;
+    the float line under it is what separates it from the next lane."""
+
+    def variant(kind):
+        def build(vname, cx, cy):
+            on, full = kind == "Yes", kind == "Full"
+            f = b.frame(name=vname, layout="vertical", gap=0, w=width, h=110, x=cx, y=cy, sizing=("fixed", "hug"),
+                        fill="accent" if on else "accent_soft", clip=True)
+            lane = b.frame(f, "lane", layout="vertical", gap=2, padding=[14, 24, 14, 24], sizing=("fill", "hug"))
+            top = b.frame(lane, "top", layout="horizontal", gap=8, wrap=True, cross_gap=0, cross="center", sizing=("fill", "hug"))
+            ink = "on_accent" if on else "muted" if full else "text"
+            b.text(top, "00:00–00:00", "Title", ink, name="time", fill_width=True, extra={"minWidth": 150})
+            left = b.frame(top, "places left", layout="horizontal", gap=6, cross="center", sizing=("hug", "hug"))
+            if on:
+                picked_tick(b, left, "on_accent")
+            b.text(left, "Places", "Label", "on_accent" if on else "muted" if full else "accent_pressed", name="places")
+            b.text(lane, "Class", "Heading", ink, name="name", fill_width=True)
+            b.text(lane, "Days and ages", "Caption", "on_accent" if on else "muted", name="details", fill_width=True)
+            # The float line of a pool: round floats on a rope, one dashed stroke.
+            rope = b.frame(f, "rope", layout="vertical", padding=[3, 0, 3, 0], sizing=("fill", "hug"))
+            b.node("line", rope, "float line", {"stroke": {"$var": "Theme/accent"}, "strokeWeight": 6, "dashCap": "round",
+                                             "dashes": [0.1, 14], "opacity": 0.45, "sizingH": "fill"}, x=0, y=0, width=width, height=0)
+            return f
+        return build
+
+    return b.variant_set("Lane", x, y, [("Selected=" + k, variant(k)) for k in ("No", "Yes", "Full")])
+
+
+def swim_signup_directions(b):
+    m = b.m
+    m.run("page.rename", {"name": "Three directions"})
+    b.setup_theme()
+    # Each direction keeps its own answers (`page_`, `steps_`, `lanes_`), so walking one leaves the others alone.
+    for d in ("page", "steps", "lanes"):
+        b.collection(d.capitalize(), [
+            (d + "_class", "string", ""),
+            (d + "_first", "string", "No"),
+            (d + "_second", "string", "No"),
+            (d + "_chosen", "boolean", False),
+            (d + "_message", "string", SWIM_PICK),
+            (d + "_warn", "boolean", False),
+            (d + "_name", "string", "Empty"),
+            (d + "_phone", "string", "Empty"),
+            (d + "_summary", "string", ""),
+        ])
+    b.collection("Where", [
+        ("step", "string", "Bước 1 trên 3"),
+        ("at_class", "boolean", True),
+        ("at_person", "boolean", False),
+        ("at_review", "boolean", False),
+        ("held", "string", ""),
+    ])
+    m.run("proto.settings", {"device": "iPhone 16"})
+    button, _ = make_button(b, 0, 1100)
+    text_button = make_text_button(b, 1240, 1100)
+    field, _ = make_field(b, 0, 1220)
+    row, _ = make_class_row(b, 0, 1400)
+    lane, _ = make_lane(b, 0, 1540)
+
+    W, H = 390, 844
+
+    def column(parent, name, gap=16, padding=None):
+        return b.frame(parent, name, layout="vertical", gap=gap, padding=padding, sizing=("fill", "hug"))
+
+    def btn(parent, label, name):
+        i = b.instance(button, parent, name=name, sizing=("fill", "hug"))
+        b.override(i, "label", label)
+        return i
+
+    def link(parent, label, name):
+        i = b.instance(text_button, parent, name=name)
+        b.override(i, "label", label)
+        return i
+
+    def header(parent):
+        h = column(parent, "Header", gap=4)
+        b.text(h, "Bể bơi phường Sông Mây", "Caption", "muted", name="Place", fill_width=True)
+        b.text(h, "Đăng ký lớp bơi", "Title", "text", name="Title", fill_width=True)
+
+    def classes(parent, d, component):
+        """The three classes, and the line that says what to do when none, or a full one, is tapped."""
+        out = []
+        for i, (name, time, details, places, full) in enumerate(SWIM_CLASSES):
+            c = b.instance(component, parent, name="Class " + name, sizing=("fill", "hug"), props={"Selected": "Full"} if full else None)
+            for layer, chars in (("name", name), ("time", time), ("details", details), ("places", places)):
+                b.override(c, layer, chars)
+            if full:
+                b.on(c, "onClick", [set_var(d + "_message", SWIM_FULL), set_var(d + "_warn", True)])
+            else:
+                b.bind(c, "componentProperties/Selected", d + ("_first" if i == 0 else "_second"))
+                b.on(c, "onClick", [
+                    set_var(d + "_class", name), set_var(d + "_chosen", True), set_var(d + "_warn", False),
+                    set_var(d + "_first", "Yes" if i == 0 else "No"), set_var(d + "_second", "No" if i == 0 else "Yes"),
+                    set_var(d + "_summary", "%s · %s\n%s" % (name, time, details)),
+                ])
+            out.append(c)
+        return out
+
+    def warning(parent, d):
+        t = b.text(parent, SWIM_PICK, "Label", "danger", name="Class message", fill_width=True)
+        b.bind(t, "characters", d + "_message")
+        b.bind(t, "visible", d + "_warn")
+        return t
+
+    def fields(parent, d):
+        out = []
+        for key, label, placeholder, value, error in (
+            ("_name", "Tên người học", "Chạm để nhập tên", "Lê Minh Khang", "Vui lòng nhập tên người học."),
+            ("_phone", "Số điện thoại", "Chạm để nhập số điện thoại", "0900 000 123", "Cần số điện thoại để báo giờ học."),
+        ):
+            i = b.instance(field, parent, name=label, sizing=("fill", "hug"))
+            for layer, chars in (("label", label), ("placeholder", placeholder), ("value", value), ("error", error)):
+                b.override(i, layer, chars)
+            b.bind(i, "componentProperties/State", d + key)
+            b.on(i, "onClick", [set_var(d + key, "Filled")])
+            out.append(i)
+        return out
+
+    def missing(d):
+        """Say what is still missing beside the field it is missing from."""
+        return [when(('%s%s == "Empty"' % (d, k), [set_var(d + k, "Error")])) for k in ("_name", "_phone")]
+
+    def filled(d):
+        return '%s_name == "Filled" and %s_phone == "Filled"' % (d, d)
+
+    # -- Done, the same for all three
+    done = b.frame(name="Done", layout="vertical", gap=12, padding=[96, 24, 32, 24], fill="surface", w=W, h=H, x=1880, y=0,
+                   clip=True, extra={"overflow": "vertical"})
+    b.text(done, "Đã giữ chỗ", "Display", "text", name="Title", fill_width=True)
+    held = b.text(done, "Lớp", "Heading", "accent", name="Class held", fill_width=True)
+    b.bind(held, "characters", "held")
+    b.text(done, "Bể bơi sẽ gọi trước buổi đầu tiên. Bạn có thể đóng trang này.", "Body", "text", name="What comes next", fill_width=True)
+    b.text(done, "Bản mẫu: dữ liệu là giả lập, không có máy chủ.", "Caption", "muted", name="Prototype note", fill_width=True)
+
+    def hold(d):
+        return [set_expr("held", d + "_summary"), nav(done)]
+
+    # -- One page (the original): everything at once, corrected beside where it is missing
+    page = b.frame(name="One page", layout="vertical", gap=24, padding=[24, 24, 32, 24], fill="surface", w=W, h=H, x=0, y=0,
+                   align="spaceBetween", clip=True, extra={"overflow": "vertical"})
+    body = column(page, "Content", gap=20)
+    header(body)
+    pick = column(body, "Classes", gap=8)
+    b.text(pick, "Chọn lớp", "Label", "text", name="Label", fill_width=True)
+    page_classes = classes(pick, "page", row)
+    page_warn = warning(pick, "page")
+    who = column(body, "Learner", gap=12)
+    page_name, page_phone = fields(who, "page")
+    page_hold = btn(column(page, "Footer", gap=8), "Giữ chỗ", "Hold a place")
+    b.on(page_hold, "onClick", [
+        when(("not page_chosen", [set_var("page_message", SWIM_PICK), set_var("page_warn", True)])),
+        *missing("page"),
+        when(("page_chosen and " + filled("page"), hold("page"))),
+    ])
+
+    # -- The two others start as copies of it, so the set knows its source; their content is laid out anew
+    def direction(name, tradeoffs, **record):
+        p = {"source": page, "name": name}
+        p.update(record)
+        node = m.run("design.alternative.create", p)["node"]
+        m.run("design.alternative.update", {"set": "V1", "node": node, "tradeoffs": tradeoffs})
+        for c in m.call("get_node", {"id": node, "depth": 1, "fields": ["name"]})["children"]:
+            m.run("edit.delete", {"ids": [c["id"]]})
+        return node
+
+    steps = direction(
+        "Step by step", constraint="One thing to decide per screen, and every answer kept when going back",
+        changes="The same questions are asked one at a time",
+        question="What should a person settle first when they sign up for a class: everything at once, one thing at a time, or the time?",
+        constraints=["The same three classes, two fields and one button", "390 px phone, works at 320 px and with 200% text",
+                     "The ward pool's colours and type", "A full class is shown and explained, not hidden"],
+        intent="Someone who rarely fills in forms, or is often interrupted: little to read at a time and a last look before sending",
+        tradeoffs="Two more taps, and the class is out of sight while the name is typed (its summary stays)")
+    lanes = direction(
+        "Schedule first", constraint="The time is the largest thing on the screen; no field until a class is picked",
+        changes="The timetable comes first and the fields appear once a class is picked",
+        intent="A family that can only come on certain evenings: whether there is a time that fits is the real decision",
+        tradeoffs="The class name is read second, and a newcomer doesn't see beforehand that a phone number will be asked for")
+
+    # -- Step by step
+    sbody = column(steps, "Content", gap=20)
+    header(sbody)
+    at = b.text(sbody, "Bước 1 trên 3", "Label", "accent", name="Step", fill_width=True)
+    b.bind(at, "characters", "step")
+
+    def go(n):
+        return [set_var("step", "Bước %d trên 3" % n)] + [set_var(v, i == n) for i, v in enumerate(("at_class", "at_person", "at_review"), 1)]
+
+    s1 = column(sbody, "Step 1: class", gap=8)
+    b.text(s1, "Chọn lớp", "Label", "text", name="Label", fill_width=True)
+    step_classes = classes(s1, "steps", row)
+    step_warn = warning(s1, "steps")
+    s2 = column(sbody, "Step 2: learner", gap=12)
+    s2_class = b.text(s2, "Lớp", "Body", "text", name="Class picked", fill_width=True)
+    change_class = link(s2, "‹ Đổi lớp", "Change class")
+    step_name, step_phone = fields(s2, "steps")
+    s3 = column(sbody, "Step 3: review", gap=12)
+    s3_class = b.text(s3, "Lớp", "Heading", "text", name="Class picked", fill_width=True)
+    b.text(s3, "Lê Minh Khang\n0900 000 123", "Body", "text", name="Learner", fill_width=True)
+    change_person = link(s3, "‹ Sửa thông tin", "Change details")
+    for t in (s2_class, s3_class):
+        b.bind(t, "characters", "steps_summary")
+    foot = column(steps, "Footer", gap=8)
+    next1, next2 = btn(foot, "Tiếp tục", "Continue to learner"), btn(foot, "Tiếp tục", "Continue to review")
+    step_hold = btn(foot, "Giữ chỗ", "Hold a place")
+    for ids, var in (([s1, next1], "at_class"), ([s2, next2], "at_person"), ([s3, step_hold], "at_review")):
+        b.bind(ids, "visible", var)
+    b.on(next1, "onClick", when(("steps_chosen", go(2)), (None, [set_var("steps_message", SWIM_PICK), set_var("steps_warn", True)])))
+    b.on(next2, "onClick", missing("steps") + [when((filled("steps"), go(3)))])
+    b.on(change_class, "onClick", go(1))
+    b.on(change_person, "onClick", go(2))
+    b.on(step_hold, "onClick", hold("steps"))
+
+    # -- Schedule first: the pool, edge to edge, a lane per class
+    b.set(lanes, {"padding": [24, 0, 32, 0]})
+    lbody = column(lanes, "Content", gap=16)
+    top = column(lbody, "Top", gap=20, padding=[0, 24, 0, 24])
+    header(top)
+    b.text(top, "Chạm một làn để chọn lớp", "Label", "text", name="What to do", fill_width=True)
+    pool = column(lbody, "Pool", gap=0)
+    lane_classes = classes(pool, "lanes", lane)
+    under = column(lbody, "Under the pool", gap=16, padding=[0, 24, 0, 24])
+    lane_warn = warning(under, "lanes")
+    lform = column(under, "Learner", gap=12)
+    lfoot = column(lanes, "Footer", gap=8, padding=[0, 24, 0, 24])
+    lane_name, lane_phone = fields(lform, "lanes")
+    lane_hold = btn(lfoot, "Giữ chỗ", "Hold a place")
+    b.bind([lform, lane_hold], "visible", "lanes_chosen")
+    b.on(lane_hold, "onClick", missing("lanes") + [when((filled("lanes"), hold("lanes")))])
+
+    m.run("proto.flow.add", {"start": page, "name": "Đăng ký lớp bơi"})
+    b.end_state(done, "The place is held and the class named: the pool calls, nothing is left to do here.")
+
+    # -- The same task in each direction, then what goes wrong in each
+    first = "%s · %s\n%s" % SWIM_CLASSES[0][:3]
+    second = "%s · %s\n%s" % SWIM_CLASSES[1][:3]
+    ends = {"screen": done, "endState": True, "text": [{"node": held, "equals": first}]}
+    task = "A parent holds a place in the Tuesday and Thursday class for a child."
+    b.scenario("One page: hold a place", page, task, [
+        click(page_classes[0], "Picks “Làm quen nước”."), click(page_name, "Fills in the name."), click(page_phone, "Fills in the phone number."),
+        click(page_hold, "Taps “Giữ chỗ”.")], ends)
+    b.scenario("Step by step: hold a place", steps, task, [
+        click(step_classes[0], "Picks “Làm quen nước”."), click(next1, "Goes on.", {"visible": [s2_class], "hidden": [s1]}),
+        click(step_name, "Fills in the name."), click(step_phone, "Fills in the phone number."),
+        click(next2, "Goes on.", {"visible": [s3_class], "text": [{"node": at, "equals": "Bước 3 trên 3"}]}),
+        click(step_hold, "Taps “Giữ chỗ”.")], ends)
+    b.scenario("Schedule first: hold a place", lanes, task, [
+        click(lane_classes[0], "Taps the 18:00 lane: the fields appear.", {"visible": [lane_name, lane_hold]}),
+        click(lane_name, "Fills in the name."), click(lane_phone, "Fills in the phone number."), click(lane_hold, "Taps “Giữ chỗ”.")], ends)
+    b.scenario("One page: what is missing is said beside it", page,
+               "Someone in a hurry taps “Giữ chỗ” first and mends the form without losing their way.", [
+                   click(page_hold, "Taps “Giữ chỗ” on the empty form.", {
+                       "screen": page, "visible": [page_warn],
+                       "variants": [{"instance": page_name, "variant": "Error"}, {"instance": page_phone, "variant": "Error"}]}),
+                   click(page_classes[1], "Picks a class: that message goes.", {"hidden": [page_warn]}),
+                   click(page_name, "Fills in the name."), click(page_phone, "Fills in the phone number."),
+                   click(page_hold, "Taps “Giữ chỗ” again.")],
+               {"screen": done, "text": [{"node": held, "equals": second}]})
+    b.scenario("Step by step: another class, the same answers", steps,
+               "Someone who sees on the last step that the day is wrong changes the class and keeps the name and number.", [
+                   click(step_classes[0], "Picks “Làm quen nước”."), click(next1, "Goes on."),
+                   click(step_name, "Fills in the name."), click(step_phone, "Fills in the phone number."), click(next2, "Goes on."),
+                   click(change_person, "Goes back a step."), click(change_class, "And another.", {"visible": [s1]}),
+                   click(step_classes[1], "Picks “Bơi ếch cơ bản”."),
+                   click(next1, "Goes on.", {"variants": [{"instance": step_name, "variant": "Filled"}, {"instance": step_phone, "variant": "Filled"}]}),
+                   click(next2, "Goes on."), click(step_hold, "Taps “Giữ chỗ”.")],
+               {"screen": done, "text": [{"node": held, "equals": second}]})
+    b.scenario("Step by step: nothing picked", steps, "Someone taps “Tiếp tục” before picking a class.", [
+        click(next1, "Taps “Tiếp tục”.", {"screen": steps, "visible": [step_warn], "text": [{"node": step_warn, "equals": SWIM_PICK}]})])
+    b.scenario("Schedule first: the class is full", lanes, "The Saturday class suits best and has no places left.", [
+        click(lane_classes[2], "Taps the full lane.", {"visible": [lane_warn], "hidden": [lane_hold], "text": [{"node": lane_warn, "equals": SWIM_FULL}]}),
+        click(lane_classes[1], "Takes the Wednesday and Friday lane instead.", {"hidden": [lane_warn], "visible": [lane_hold]}),
+        click(lane_hold, "Taps “Giữ chỗ” too early.", {
+            "variants": [{"instance": lane_name, "variant": "Error"}, {"instance": lane_phone, "variant": "Error"}]}),
+        click(lane_name, "Fills in the name."), click(lane_phone, "Fills in the phone number."), click(lane_hold, "Taps “Giữ chỗ”.")],
+               {"screen": done, "text": [{"node": held, "equals": second}]})
+
+    # -- Design context
+    m.run("design.brief.set", {
+        "audience": "Residents of a fictional ward (Phường Sông Mây) signing up a child, a teenager or themselves for a beginners' "
+                    "swimming class; many use older phones and rarely fill in forms online.",
+        "sponsor": "The ward's pool, which wants every place held by someone who can come at that time, and a number to call.",
+        "job": "Find a class they can come to and hold one place in it.",
+        "context": "On a phone, standing at the pool gate or in the evening at home.",
+        "content": "Three classes with their name, time, days, ages and places left; the learner's name; a phone number.",
+        "format": "A phone screen (390×844). A prototype: the data is simulated and there is no backend; tapping a field stands in for typing.",
+        "tone": "Warm, plain Vietnamese; short sentences; no jargon.",
+        "constraints": ["Vietnamese UI copy with diacritics", "Text contrast at least WCAG AA", "No account or password"],
+        "success": ["The class held is the one that was meant", "Every missing answer is named in words beside where it is missing"],
+    })
+    b.assumption("For most families the time decides which class they can take; the kind of class comes second.", [pool])
+    b.state(page, "error", {"node": page_warn}, "“Giữ chỗ” tapped with no class picked, or a full class tapped: the line says what to do.")
+    b.state(page, "success", {"node": done}, "The place is held; the class and time are repeated.")
+    # The builder's recommendation. It stays a proposal: choosing among directions is for a person.
+    m.run("design.alternative.choose", {
+        "set": "V1", "node": lanes,
+        "rationale": "It might fit the pool gate best: whether a time suits can be read in one look, before anything is asked. It takes as many "
+                     "taps as the one page. This rests on the untested assumption that the time decides; watch five people sign up with "
+                     "each before settling it. The one page is the safer choice if people come for a kind of class."})
+    m.run("design.stage.set", {"stage": "converging"})
+    return {"screens": [page, steps, lanes, done], "overlays": []}
+
+
+# ---------------------------------------------------------------------------------------------
+# 5. Gym for Everyone: learn a movement, train away from the phone, rest, see what was counted
+# ---------------------------------------------------------------------------------------------
+
+# Every word is a variable with a value per language, so the language is a mode of one collection
+# and stays chosen wherever the flow goes. (name, Vietnamese, English)
+GYM_WORDS = [
+    ("lang_vi", "Tiếng Việt", "Tiếng Việt"),
+    ("lang_en", "English", "English"),
+    ("back", "‹ Quay lại", "‹ Back"),
+    ("learn_title", "Tập tại nhà", "Train at home"),
+    ("learn_pick", "Chọn động tác", "Pick a movement"),
+    ("squat", "Ngồi xổm", "Squat"),
+    ("push", "Đẩy tường", "Wall push-up"),
+    ("squat_why", "Tập đùi và hông, giúp đứng lên ngồi xuống nhẹ hơn.", "Works thighs and hips, for getting up and down with less effort."),
+    ("push_why", "Tập ngực và tay mà không phải nằm xuống sàn.", "Works chest and arms without lying on the floor."),
+    ("squat_cue", "Đẩy hông ra sau", "Hips back"),
+    ("push_cue", "Giữ lưng thẳng", "Back straight"),
+    ("squat_see", "Đặt điện thoại cách 2–3 mét, để camera thấy từ đầu đến chân.", "Put the phone 2–3 metres away, so the camera sees you from head to feet."),
+    ("push_see", "Đặt điện thoại bên cạnh, cách 2 mét, để camera thấy cả người và tường.", "Put the phone to your side, 2 metres away, so the camera sees you and the wall."),
+    ("pose_start", "Bắt đầu", "Start"),
+    ("pose_end", "Hạ xuống", "Lower"),
+    ("why", "Để làm gì", "What it is for"),
+    ("use_camera", "Tập với camera", "Train with the camera"),
+    ("use_hand", "Tập không camera, tự đếm", "Train without it, count myself"),
+    ("camera_title", "Đặt điện thoại", "Place the phone"),
+    ("camera_light", "Chọn chỗ đủ sáng, không có người đi qua phía sau.", "Pick a well-lit spot with nobody passing behind you."),
+    ("camera_ask", "Cho phép dùng camera để đếm?", "Allow the camera to count?"),
+    ("camera_ask_why", "Camera chỉ dùng để đếm số lần. Đây là bản mẫu: không có hình nào được quay.", "The camera only counts repetitions. This is a prototype: nothing is filmed."),
+    ("allow", "Cho phép", "Allow"),
+    ("decline", "Không cho phép", "Don't allow"),
+    ("declined", "Camera đang tắt. Bạn vẫn tập được và tự đếm bằng nút +1.", "The camera is off. You can still train, and count with the +1 button."),
+    ("ask_again", "Hỏi lại về camera", "Ask about the camera again"),
+    ("set_word", "Hiệp", "Set"),
+    ("of_word", "trên", "of"),
+    ("reps", "lần", "reps"),
+    ("seen", "Camera đang đếm", "The camera is counting"),
+    ("paused", "Đang tạm dừng", "Paused"),
+    ("lost", "Không thấy bạn", "Can't see you"),
+    ("lost_cue", "Lùi lại một bước", "Take a step back"),
+    ("lost_why", "Đã ngừng đếm, không đoán.", "Counting stopped. No guessing."),
+    ("you_count", "Bạn tự đếm", "You are counting"),
+    ("sim_tap", "Mô phỏng: chạm vào số để giả làm một lần tập.", "Simulated: tap the number to stand in for one repetition."),
+    ("pause", "Tạm dừng", "Pause"),
+    ("resume", "Tập tiếp", "Resume"),
+    ("stop", "Kết thúc", "End"),
+    ("im_back", "Tôi đã quay lại", "I'm back"),
+    ("count_myself", "Để tôi tự đếm", "I'll count myself"),
+    ("set_done", "Xong hiệp này", "Finish this set"),
+    ("rest_title", "Nghỉ", "Rest"),
+    ("rest_sim", "Mô phỏng: đồng hồ không chạy.", "Simulated: the clock doesn't run."),
+    ("seconds", "giây", "seconds"),
+    ("more_rest", "Thêm 15 giây", "15 more seconds"),
+    ("next_set", "Hiệp tới tập bao nhiêu lần?", "How many in the next set?"),
+    ("easier", "Nhẹ hơn · 3", "Easier · 3"),
+    ("same", "Như cũ · 5", "Same · 5"),
+    ("harder", "Khó hơn · 7", "Harder · 7"),
+    ("next", "Tập hiệp tới", "Start the next set"),
+    ("end_here", "Kết thúc buổi tập", "End the session"),
+    ("sum_title", "Buổi tập của bạn", "Your session"),
+    ("sum_sim", "Số liệu mô phỏng", "Simulated numbers"),
+    ("counted", "Đã đếm", "Counted"),
+    ("counted_camera", "Camera đếm", "By the camera"),
+    ("counted_hand", "Bạn tự đếm", "By you"),
+    ("looked_at", "Đã xem dáng", "Form looked at"),
+    ("assessed_n", "Lần camera thấy rõ cả người", "Reps the camera saw in full"),
+    ("unknown", "Không biết", "Not known"),
+    ("unknown_gaps", "Lần camera mất dấu bạn", "Times the camera lost you"),
+    ("unknown_body", "Bạn thấy mệt, đau hay dễ chịu: camera không biết được. Chỉ bạn biết.", "Whether it felt hard, sore or fine: the camera can't know. Only you do."),
+    ("not_done", "Chưa muốn dừng? Tập tiếp", "Not done yet? Keep going"),
+    ("again", "Tập lại từ đầu", "Start over"),
+]
+
+
+def gym_figure(b, parent, name, limbs, head, w=128, h=168, props=()):
+    """A person seen from the side, drawn from round-ended strokes: `limbs` are paths, `head` the
+    centre of a circle; `props` are the still things around them (a wall)."""
+    f = b.frame(parent, name, w=w, h=h)
+    round_line = {"fill": "none", "strokeCap": "round", "strokeJoin": "round"}
+    for d in props:
+        b.node("vector", f, "surroundings", dict(round_line, stroke={"$var": "Theme/border"}, strokeWeight=6), path=d, x=0, y=0)
+    for part, color, weight, d in limbs:
+        b.node("vector", f, part, dict(round_line, stroke={"$var": "Theme/" + color}, strokeWeight=weight), path=d, x=0, y=0)
+    b.node("ellipse", f, "head", {"fill": {"$var": "Theme/figure"}}, x=head[0] - 13, y=head[1] - 13, width=26, height=26)
+    return f
+
+
+def gym_for_everyone(b):
+    m = b.m
+    m.run("page.rename", {"name": "Training flow"})
+    b.setup_theme()
+    # Read from across the room: a count, a cue and labels far larger than anything held in hand.
+    for name, size, style, lh in (("Far count", 176, "Bold", 176), ("Far cue", 36, "Bold", 44), ("Far label", 24, "Bold", 32),
+                                  ("Near count", 64, "Bold", 72)):
+        b.styles[name] = m.run("style.create", {"type": "text", "name": name, "value": {
+            "fontFamily": FONT, "fontStyle": style, "fontSize": size, "lineHeight": lh}})["id"]
+
+    m.call("batch", {"label": "Words in two languages", "commands": [
+        {"command": "variable.createCollection", "params": {"name": "Words", "modes": ["Tiếng Việt", "English"]}}] + [
+        {"command": "variable.create", "params": {"collection": "Words", "name": n, "type": "string",
+                                                  "values": {"Tiếng Việt": vi, "English": en}}} for n, vi, en in GYM_WORDS]})
+
+    def per_movement(name, kind, squat, push):
+        return {"command": "variable.create", "params": {"collection": "Movement", "name": name, "type": kind,
+                                                         "values": {"Squat": squat, "Wall push-up": push}}}
+
+    m.call("batch", {"label": "What differs between the movements", "commands": [
+        {"command": "variable.createCollection", "params": {"name": "Movement", "modes": ["Squat", "Wall push-up"]}}] + [
+        per_movement(n, "string", {"alias": "Words/squat" + tail}, {"alias": "Words/push" + tail})
+        for n, tail in (("name", ""), ("purpose", "_why"), ("cue", "_cue"), ("camera", "_see"))] + [
+        per_movement("is_squat", "boolean", True, False), per_movement("is_push", "boolean", False, True)]})
+    b.collection("Session", [
+        ("count", "number", 0), ("target", "number", 5), ("set", "number", 1), ("rest", "number", 45),
+        ("by_camera", "number", 0), ("by_hand", "number", 0), ("assessed", "number", 0), ("gaps", "number", 0),
+        ("asking", "boolean", True), ("camera_off", "boolean", False),
+        ("counting", "boolean", True), ("paused", "boolean", False), ("lost", "boolean", False), ("manual", "boolean", False),
+        ("with_camera", "boolean", True),
+        ("sel_vi", "string", "Yes"), ("sel_en", "string", "No"), ("sel_squat", "string", "Yes"), ("sel_push", "string", "No"),
+        ("sel_easier", "string", "No"), ("sel_same", "string", "Yes"), ("sel_harder", "string", "No"),
+    ])
+    m.run("proto.settings", {"device": "iPhone 16"})
+
+    button, _ = make_button(b, 0, 1000)
+    text_button = make_text_button(b, 1240, 1000, wraps=True)
+    chip, _ = make_chip(b, 1240, 1120, width=104)
+
+    def make_far_button(kind, fill, color, stroke=None):
+        def build(vname, cx, cy):
+            f = b.frame(name=vname, layout="horizontal", padding=[20, 16, 20, 16], fill=fill, stroke=stroke, radius=20, w=342, h=88,
+                        x=cx, y=cy, align="center", cross="center", sizing=("fixed", "hug"), extra={"minHeight": 88})
+            b.text(f, "Button", "Far label", color, name="label", align="center", fill_width=True)
+            return f
+        return ("Kind=" + kind, build)
+
+    far_button, _ = b.variant_set("Far button", 0, 1120, [
+        make_far_button("Main", "night_accent", "night"), make_far_button("Quiet", "night", "night_text", "night_muted")])
+
+    W, H = 390, 844
+    xs = [0, 470, 940, 1410, 1880]
+
+    def screen(name, x, fill="surface", padding=(56, 24, 32, 24), gap=24):
+        return b.frame(name=name, layout="vertical", gap=gap, padding=list(padding), fill=fill, w=W, h=H, x=x, y=0,
+                       align="spaceBetween", clip=True, extra={"overflow": "vertical"})
+
+    def column(parent, name, gap=16, **kw):
+        return b.frame(parent, name, layout="vertical", gap=gap, sizing=("fill", "hug"), **kw)
+
+    def word(parent, key, style="Body", color="text", name=None, align=None, collection="Words", shown=None):
+        first = dict((n, vi) for n, vi, _ in GYM_WORDS)
+        start = first.get(key) or first[{"name": "squat", "purpose": "squat_why", "cue": "squat_cue", "camera": "squat_see"}[key]]
+        t = b.text(parent, start, style, color, name=name or key, fill_width=True, align=align)
+        b.bind(t, "characters", "%s/%s" % (collection, key))
+        if shown:
+            b.bind(t, "visible", shown)
+        return t
+
+    def number(parent, var, style, color="text", name=None, **kw):
+        t = b.text(parent, "0", style, color, name=name or var, **kw)
+        b.bind(t, "characters", "Session/" + var)
+        return t
+
+    def labelled(component, parent, key, name, sizing=("fill", "hug"), props=None, shown=None):
+        i = b.instance(component, parent, name=name, sizing=sizing, props=props)
+        b.bind(b.child(i, "label"), "characters", "Words/" + key)
+        if shown:
+            b.bind(i, "visible", shown)
+        return i
+
+    def choices(parent, name, options):
+        """Chips where one is chosen: [(word, name, the variable that says it is)]."""
+        row = b.frame(parent, name, layout="horizontal", gap=8, wrap=True, cross_gap=8, sizing=("fill", "hug"))
+        out = []
+        for key, cname, var in options:
+            i = labelled(chip, row, key, cname, sizing=("hug", "hug"))
+            b.bind(i, "componentProperties/Selected", "Session/" + var)
+            out.append(i)
+        return out
+
+    def figures(parent, name, scale_words=True):
+        """Both movements, start and end pose side by side; the chosen one shows."""
+        for var, title, poses in (
+            ("is_squat", "Squat", (
+                ("start", [("leg", "figure", 14, "M52 92 L54 124 L52 156 L68 156"), ("body", "figure", 16, "M52 48 L52 92"),
+                           ("arm", "accent", 10, "M52 54 L56 84")], (54, 24), ()),
+                ("end", [("leg", "figure", 14, "M30 110 L66 122 L50 156 L66 156"), ("body", "figure", 16, "M56 72 L30 110"),
+                         ("arm", "accent", 10, "M57 76 L98 74")], (66, 50), ()))),
+            ("is_push", "Wall push-up", (
+                ("start", [("leg", "figure", 14, "M34 156 L20 156 L42 100"), ("body", "figure", 16, "M42 100 L62 52"),
+                           ("arm", "accent", 10, "M62 58 L108 58")], (72, 28), ("M118 8 L118 160",)),
+                ("end", [("leg", "figure", 14, "M34 156 L20 156 L56 102"), ("body", "figure", 16, "M56 102 L84 58"),
+                         ("arm", "accent", 10, "M84 64 L78 92 L108 66")], (96, 36), ("M118 8 L118 160",))))):
+            row = b.frame(parent, "%s %s" % (name, title), layout="horizontal", gap=16, padding=[16, 16, 12, 16], fill="accent_soft",
+                          radius=16, sizing=("fill", "hug"), align="center", cross="center", extra={})
+            for pose, limbs, head, props in poses:
+                col = b.frame(row, "%s pose" % pose, layout="vertical", gap=4, cross="center", sizing=("fill", "hug"))
+                gym_figure(b, col, "%s, %s" % (title, pose), limbs, head, props=props)
+                word(col, "pose_" + pose, "Label", "text", align="center")
+            b.bind(row, "visible", "Movement/" + var)
+
+    # -- Learn: held in the hand
+    learn = screen("Learn", xs[0], gap=16)
+    lbody = column(learn, "Content", gap=16)
+    lang_vi, lang_en = choices(lbody, "Language", [("lang_vi", "Tiếng Việt", "sel_vi"), ("lang_en", "English", "sel_en")])
+    word(lbody, "learn_title", "Title", name="Title")
+    pick = column(lbody, "Pick a movement", gap=8)
+    word(pick, "learn_pick", "Label", name="Label")
+    pick_squat, pick_push = choices(pick, "Movements", [("squat", "Squat", "sel_squat"), ("push", "Wall push-up", "sel_push")])
+    figures(lbody, "Figure")
+    about = column(lbody, "About", gap=4)
+    name_learn = word(about, "name", "Heading", name="Movement", collection="Movement")
+    purpose = word(about, "purpose", name="Purpose", collection="Movement")
+    needs = word(about, "camera", "Body", "muted", name="Camera needs", collection="Movement")
+    lfoot = column(learn, "Footer", gap=8)
+    go_camera = labelled(button, lfoot, "use_camera", "Train with the camera")
+    go_hand = labelled(text_button, lfoot, "use_hand", "Train without the camera", sizing=("fill", "hug"))
+
+    # -- Camera: still in the hand, about to be put down
+    camera = screen("Camera", xs[1])
+    cbody = column(camera, "Content")
+    camera_back = labelled(text_button, cbody, "back", "Back", sizing=("fill", "hug"))
+    word(cbody, "camera_title", "Title", name="Title")
+    name_camera = word(cbody, "name", "Label", "muted", name="Movement", collection="Movement")
+    word(cbody, "camera", name="Where to put it", collection="Movement")
+    word(cbody, "camera_light", name="Light")
+    ask = column(cbody, "Question", gap=8, padding=[16, 16, 16, 16], fill="accent_soft", radius=16)
+    word(ask, "camera_ask", "Heading", name="Question")
+    word(ask, "camera_ask_why", name="Why")
+    b.bind(ask, "visible", "Session/asking")
+    off = column(cbody, "Camera off", gap=8, padding=[16, 16, 16, 16], fill="warn_soft", radius=16)
+    off_text = word(off, "declined", "Body", "warn", name="Camera is off")
+    b.bind(off, "visible", "Session/camera_off")
+    cfoot = column(camera, "Footer", gap=8)
+    allow = labelled(button, cfoot, "allow", "Allow", shown="Session/asking")
+    decline = labelled(text_button, cfoot, "decline", "Don't allow", sizing=("fill", "hug"), shown="Session/asking")
+    hand_after = labelled(button, cfoot, "use_hand", "Count myself", shown="Session/camera_off")
+    ask_again = labelled(text_button, cfoot, "ask_again", "Ask again", sizing=("fill", "hug"), shown="Session/camera_off")
+
+    # -- Train: read from several metres away. One number, one cue, two big buttons.
+    train = screen("Train", xs[2], fill="night", padding=(56, 24, 24, 24), gap=16)
+    top = column(train, "Status", gap=4)
+    status = {}
+    for state, key, color in (("counting", "seen", "night_accent"), ("paused", "paused", "night_text"),
+                              ("lost", "lost", "night_warn"), ("manual", "you_count", "night_accent")):
+        status[state] = word(top, key, "Far label", color, name="Status " + state, align="center", shown="Session/" + state)
+    set_row = b.frame(top, "Set", layout="horizontal", gap=8, align="center", cross="center", sizing=("fill", "hug"))
+    for part in ("set_word", None):
+        if part:
+            t = b.text(set_row, "Hiệp", "Heading", "night_muted", name="Set word")
+            b.bind(t, "characters", "Words/set_word")
+        else:
+            number(set_row, "set", "Heading", "night_muted", name="Set number")
+    middle = column(train, "Count and cue", gap=16)
+    tap = b.frame(middle, "Count", layout="vertical", gap=0, cross="center", sizing=("fill", "hug"))
+    count = number(tap, "count", "Far count", "night_text", name="Repetitions", fill_width=True, align="center")
+    goal = b.frame(tap, "Goal", layout="horizontal", gap=8, align="center", cross="center", sizing=("fill", "hug"))
+    for key, var in (("of_word", None), (None, "target"), ("reps", None)):
+        if key:
+            t = b.text(goal, "trên", "Far label", "night_muted", name=key)
+            b.bind(t, "characters", "Words/" + key)
+        else:
+            number(goal, var, "Far label", "night_muted", name="Target")
+    cue = word(middle, "cue", "Far cue", "night_accent", name="Cue", align="center", collection="Movement")
+    b.bind(cue, "visible", "Session/counting")
+    lost_cue = word(middle, "lost_cue", "Far cue", "night_warn", name="Cue when lost", align="center", shown="Session/lost")
+    lost_why = word(middle, "lost_why", "Heading", "night_text", name="Counting stopped", align="center", shown="Session/lost")
+    plus = b.instance(far_button, middle, name="Add one", sizing=("fill", "hug"), props={"Kind": "Main"})
+    b.override(plus, "label", "+1")
+    b.bind(plus, "visible", "Session/manual")
+    tfoot = column(train, "Controls", gap=12)
+    sim_note = word(tfoot, "sim_tap", "Caption", "night_muted", name="Simulated", align="center", shown="Session/counting")
+    pause = labelled(far_button, tfoot, "pause", "Pause", props={"Kind": "Main"}, shown="Session/counting")
+    resume = labelled(far_button, tfoot, "resume", "Resume", props={"Kind": "Main"}, shown="Session/paused")
+    im_back = labelled(far_button, tfoot, "im_back", "I'm back", props={"Kind": "Main"}, shown="Session/lost")
+    count_myself = labelled(far_button, tfoot, "count_myself", "Count myself", props={"Kind": "Quiet"}, shown="Session/lost")
+    set_done = labelled(far_button, tfoot, "set_done", "Finish set", props={"Kind": "Quiet"}, shown="Session/manual")
+    stop = labelled(far_button, tfoot, "stop", "End", props={"Kind": "Quiet"})
+
+    # -- Rest: the phone is in the hand again
+    rest = screen("Rest", xs[3])
+    rbody = column(rest, "Content", gap=24)
+    head = column(rbody, "Time left", gap=0)
+    word(head, "rest_title", "Title", name="Title")
+    left = b.frame(head, "Seconds", layout="horizontal", gap=8, cross="baseline", sizing=("fill", "hug"))
+    seconds = number(left, "rest", "Near count", name="Rest left")
+    t = b.text(left, "giây", "Heading", "muted", name="Unit")
+    b.bind(t, "characters", "Words/seconds")
+    word(head, "rest_sim", "Caption", "muted", name="Simulated")
+    more = labelled(text_button, head, "more_rest", "More rest", sizing=("fill", "hug"))
+    level = column(rbody, "Next set", gap=8)
+    word(level, "next_set", "Label", name="Label")
+    easier, same, harder = choices(level, "Levels", [("easier", "Easier", "sel_easier"), ("same", "Same", "sel_same"), ("harder", "Harder", "sel_harder")])
+    rfoot = column(rest, "Footer", gap=8)
+    next_set = labelled(button, rfoot, "next", "Start the next set")
+    end_here = labelled(text_button, rfoot, "end_here", "End the session", sizing=("fill", "hug"))
+
+    # -- Summary: what was counted, what was looked at and what nobody knows, never added up
+    summary = screen("Summary", xs[4])
+    sbody = column(summary, "Content")
+    word(sbody, "sum_title", "Title", name="Title")
+    pill = b.frame(sbody, "Simulated", layout="horizontal", padding=[4, 12, 4, 12], fill="warn_soft", radius=14, sizing=("hug", "hug"))
+    simulated = b.text(pill, "Số liệu mô phỏng", "Label", "warn", name="Simulated numbers")
+    b.bind(simulated, "characters", "Words/sum_sim")
+    name_summary = word(sbody, "name", "Heading", name="Movement", collection="Movement")
+
+    def group(key, fill, rows, note=None):
+        g = column(sbody, key, gap=8, padding=[12, 16, 12, 16], fill=fill, radius=12)
+        word(g, key, "Label", name="Label")
+        out = []
+        for rkey, var in rows:
+            row = b.frame(g, rkey, layout="horizontal", gap=12, cross="center", sizing=("fill", "hug"))
+            word(row, rkey, name="What")
+            out.append(number(row, var, "Heading", name="Number"))
+        if note:
+            word(g, note, "Body", "muted", name="Note")
+        return g, out
+
+    counted, (n_camera, n_hand) = group("counted", "canvas", [("counted_camera", "by_camera"), ("counted_hand", "by_hand")])
+    assessed, (n_assessed,) = group("looked_at", "canvas", [("assessed_n", "assessed")])
+    unknown, (n_gaps,) = group("unknown", "canvas", [("unknown_gaps", "gaps")], note="unknown_body")
+    sfoot = column(summary, "Footer", gap=8)
+    again = labelled(button, sfoot, "again", "Start over")
+    keep_going = labelled(text_button, sfoot, "not_done", "Keep going", sizing=("fill", "hug"))
+
+    # -- Interactions
+    S = lambda name, value: set_var("Session/" + name, value)
+    X = lambda name, expr: set_expr("Session/" + name, expr)
+
+    def mode(collection, name):
+        return {"type": "setVariableMode", "collection": collection, "mode": name}
+
+    def now(state):
+        """Train shows one of its four states."""
+        return [S(s, s == state) for s in ("counting", "paused", "lost", "manual")]
+
+    def one_of(prefix, chosen, every):
+        return [S(prefix + k, "Yes" if k == chosen else "No") for k in every]
+
+    for node, name, key in ((lang_vi, "Tiếng Việt", "vi"), (lang_en, "English", "en")):
+        b.on(node, "onClick", [mode("Words", name)] + one_of("sel_", key, ("vi", "en")))
+    for node, name, key in ((pick_squat, "Squat", "squat"), (pick_push, "Wall push-up", "push")):
+        b.on(node, "onClick", [mode("Movement", name)] + one_of("sel_", key, ("squat", "push")))
+    by_hand = [S("with_camera", False)] + now("manual") + [nav(train)]
+    b.on(go_camera, "onClick", nav(camera))
+    b.on(go_hand, "onClick", by_hand)
+    b.on(camera_back, "onClick", back())
+    b.on(allow, "onClick", [S("with_camera", True)] + now("counting") + [nav(train)])
+    b.on(decline, "onClick", [S("asking", False), S("camera_off", True)])
+    b.on(ask_again, "onClick", [S("asking", True), S("camera_off", False)])
+    b.on(hand_after, "onClick", by_hand)
+    # A tap on the number stands in for one repetition seen by the camera. The third of the first
+    # set is counted as the person walks out of view: from then on the camera sees nobody.
+    set_over = "count >= target"
+    b.on(tap, "onClick", when(("counting", [
+        X("count", "count + 1"), X("by_camera", "by_camera + 1"),
+        when(("count == 3 and set == 1 and gaps == 0", now("lost") + [X("gaps", "gaps + 1")]),
+             (None, [X("assessed", "assessed + 1"), when((set_over, [nav(rest)]))]))])))
+    b.on(plus, "onClick", [X("count", "count + 1"), X("by_hand", "by_hand + 1"), when((set_over, [nav(rest)]))])
+    b.on(pause, "onClick", now("paused"))
+    b.on(resume, "onClick", now("counting"))
+    b.on(im_back, "onClick", now("counting"))
+    b.on(count_myself, "onClick", [S("with_camera", False)] + now("manual"))
+    b.on(set_done, "onClick", nav(rest))
+    b.on(stop, "onClick", nav(summary))
+    b.on(more, "onClick", X("rest", "rest + 15"))
+    for node, key, reps in ((easier, "easier", 3), (same, "same", 5), (harder, "harder", 7)):
+        b.on(node, "onClick", [S("target", reps)] + one_of("sel_", key, ("easier", "same", "harder")))
+    b.on(next_set, "onClick", [S("count", 0), S("rest", 45), X("set", "set + 1"),
+                               when(("with_camera", now("counting")), (None, now("manual"))), nav(train)])
+    b.on(end_here, "onClick", nav(summary))
+    b.on(keep_going, "onClick", back())
+    fresh = [S(n, 0) for n in ("count", "by_camera", "by_hand", "assessed", "gaps")] + [S("set", 1), S("rest", 45), S("asking", True), S("camera_off", False)]
+    b.on(again, "onClick", fresh + [nav(learn)])
+    m.run("proto.flow.add", {"start": learn, "name": "Một buổi tập"})
+    b.end_state(summary, "The session is over: what was counted, looked at and not known is on the screen, and the person "
+                         "puts the phone away.")
+
+    # -- Scenarios
+    def rep(note=None, expect=None):
+        return click(tap, note or "One repetition (simulated: a tap on the number).", expect)
+
+    to_train = [click(go_camera, "Reads what the movement is for and taps “Tập với camera”.", {"screen": camera}),
+                click(allow, "Puts the phone 2–3 metres away and taps “Cho phép”.", {"screen": train, "visible": [pause, stop]})]
+    b.scenario("A whole session, with the camera losing sight once", learn,
+               "Someone trains across the room, steps out of view, comes back, rests longer, makes the next set harder, and "
+               "sees counted, looked-at and unknown apart.",
+               to_train + [rep(), rep(expect={"text": [{"node": count, "equals": "2"}]}),
+                           rep("The third repetition ends as they step out of view.",
+                               {"visible": [lost_cue, lost_why, im_back], "hidden": [cue, pause], "text": [{"node": count, "equals": "3"}]}),
+                           click(im_back, "Steps back into view: the count is where it stopped.",
+                                 {"visible": [cue, pause], "hidden": [lost_cue], "text": [{"node": count, "equals": "3"}]}),
+                           rep(), rep("The fifth repetition ends the set.", {"screen": rest}),
+                           click(more, "Still out of breath: 15 more seconds.", {"text": [{"node": seconds, "equals": "60"}]}),
+                           click(harder, "Wants seven next time.", {"variants": [{"instance": harder, "variant": "Yes"}, {"instance": same, "variant": "No"}]}),
+                           click(next_set, "Starts the next set.", {"screen": train, "text": [{"node": count, "equals": "0"}]}),
+                           rep(), click(stop, "Has had enough and taps “Kết thúc”.")],
+               {"screen": summary, "visible": [simulated],
+                "text": [{"node": n_camera, "equals": "6"}, {"node": n_hand, "equals": "0"}, {"node": n_assessed, "equals": "5"},
+                         {"node": n_gaps, "equals": "1"}]})
+    b.scenario("Camera declined, counted by hand to the end", learn,
+               "Someone who doesn't want the camera on still trains, counts with one big button and finishes.",
+               [click(go_camera, "Taps “Tập với camera” to see what it asks.", {"screen": camera}),
+                click(decline, "Taps “Không cho phép”.", {"screen": camera, "visible": [off_text, hand_after], "hidden": [allow]}),
+                click(hand_after, "Taps “Tập không camera, tự đếm”.", {"screen": train, "visible": [plus, set_done], "hidden": [pause, sim_note]})]
+               + [click(plus, "Counts one.") for _ in range(4)]
+               + [click(plus, "Counts the fifth: the set is done.", {"screen": rest}),
+                  click(end_here, "Ends after one set.")],
+               {"screen": summary, "text": [{"node": n_camera, "equals": "0"}, {"node": n_hand, "equals": "5"}, {"node": n_assessed, "equals": "0"}]})
+    b.scenario("Lost sight, then counted by hand", learn,
+               "Someone with no room to step back takes over the counting; the two counts stay apart.",
+               to_train + [rep(), rep(), rep("Steps out of view.", {"visible": [count_myself]}),
+                           click(count_myself, "Taps “Để tôi tự đếm”.", {"visible": [plus], "hidden": [lost_cue]}),
+                           click(plus, "Counts one."), click(set_done, "Stops at four and taps “Xong hiệp này”.", {"screen": rest}),
+                           click(end_here, "Ends the session.")],
+               {"screen": summary, "text": [{"node": n_camera, "equals": "3"}, {"node": n_hand, "equals": "1"}, {"node": n_gaps, "equals": "1"}]})
+    b.scenario("Pause and resume keep the count", learn,
+               "Someone whose doorbell rings pauses from the first big button they see and goes on where they were.",
+               to_train + [rep(), click(pause, "Taps “Tạm dừng”.", {"visible": [resume, stop], "hidden": [pause, cue]}),
+                           click(resume, "Taps “Tập tiếp”.", {"visible": [pause, cue], "text": [{"node": count, "equals": "1"}]}), rep()],
+               {"screen": train, "text": [{"node": count, "equals": "2"}]})
+    b.scenario("Ending by mistake is one tap away from going on", learn,
+               "Someone who hits “Kết thúc” by accident returns to the set with its count.",
+               to_train + [rep(), click(stop, "Taps “Kết thúc” by accident.", {"screen": summary}),
+                           click(keep_going, "Taps “Chưa muốn dừng? Tập tiếp”.")],
+               {"screen": train, "visible": [pause], "text": [{"node": count, "equals": "1"}]})
+    b.scenario("Language and movement stay chosen after going back", learn,
+               "An English speaker who picked wall push-ups goes to the camera step and back, and both choices are still there.",
+               [click(lang_en, "Taps “English”.", {"variants": [{"instance": lang_en, "variant": "Yes"}]}),
+                click(pick_push, "Taps “Wall push-up”.", {"text": [{"node": name_learn, "equals": "Wall push-up"}]}),
+                click(go_camera, "Taps “Train with the camera”.", {"screen": camera, "text": [{"node": name_camera, "equals": "Wall push-up"}]}),
+                click(camera_back, "Taps “‹ Back”.")],
+               {"screen": learn, "text": [{"node": name_learn, "equals": "Wall push-up"}],
+                "variants": [{"instance": lang_en, "variant": "Yes"}, {"instance": lang_vi, "variant": "No"},
+                             {"instance": pick_push, "variant": "Yes"}, {"instance": pick_squat, "variant": "No"}]})
+
+    # -- Design context
+    m.run("design.brief.set", {
+        "audience": "Adults who train alone at home without equipment or experience; most read Vietnamese, some prefer English.",
+        "sponsor": "Synthetic: this file tests a design tool. No product, clinic or gym stands behind it.",
+        "job": "Learn one movement, do a few sets without touching the phone, and know afterwards what was really counted.",
+        "context": "The phone is held while learning, stands several metres away while training, and is picked up again during rest.",
+        "content": "Two movements with a drawing of each, what they are for, where to put the phone, a count, a rest and a summary.",
+        "format": "A phone flow (390×844). A prototype: no camera runs, a tap on the number stands in for a repetition, the rest "
+                  "clock stands still, and every number is simulated.",
+        "tone": "Calm and plain. No praise for numbers, no medical claims.",
+        "constraints": ["Vietnamese first, English on request", "Readable from about three metres while training",
+                        "One cue at a time while training", "Never guess a repetition the camera didn't see",
+                        "No statement about health, injury or treatment"],
+        "success": ["Someone can pause and end a set without looking for the button",
+                    "Someone who declines the camera finishes a session",
+                    "Someone reading the summary can say which numbers the camera made and what nobody knows"],
+    })
+    b.assumption("A 176 px numeral and a 36 px cue can be read from about three metres. Not measured with people.", [count, cue])
+    b.assumption("One cue per movement helps more than three while someone is moving.", [cue, lost_cue])
+    b.assumption("People understand that “Không thấy bạn” is about the camera, not a mistake of theirs.", [status["lost"]])
+    b.decision(title="Training has its own density: one number, one cue, two buttons",
+               rationale="The phone stands metres away, so everything that can wait until rest is left out.",
+               rejected="The same layout as the other screens with a larger number (the cue and the buttons can't be read from there).",
+               links=[count, cue, pause, stop], wait=True)
+    b.decision(title="When the camera loses sight, counting stops and says so",
+               rationale="A guessed repetition can't be told from a counted one afterwards, so the summary would be wrong without saying it.",
+               rejected="Going on by rhythm; hiding the gap until the summary.",
+               links=[status["lost"], lost_cue, lost_why], wait=True)
+    b.decision(title="The summary keeps three groups apart and never adds them up",
+               rationale="A total would mix what the camera saw, what the person says and what nobody knows.",
+               rejected="One total with a percentage for form.",
+               links=[counted, assessed, unknown], wait=True)
+    b.state(camera, "error", {"node": off_text}, "The camera isn't allowed: training goes on, counted by hand.", name="Declined")
+    b.state(train, "error", {"node": lost_cue}, "The camera sees nobody: counting stops until they are back or count themselves.", name="Lost")
+    b.state(train, "other", {"node": resume}, "Paused: the count stays, nothing is added.", name="Paused")
+    b.state(train, "other", {"node": plus}, "Counted by hand, without the camera.", name="By hand")
+    b.required("A way to train without the camera, before it is asked for", [learn], [go_hand])
+    b.required("Pause and end, each on screen while training", [train], [pause, stop])
+    b.required("What the camera counted, apart from what the person counted", [summary], [n_camera, n_hand])
+    b.required("That the numbers are simulated", [summary], [simulated])
+    m.run("design.stage.set", {"stage": "converging"})
+    return {"screens": [learn, camera, train, rest, summary], "overlays": []}
+
+
+# ---------------------------------------------------------------------------------------------
 # Building, the maintainers' acceptance step, and checks
 # ---------------------------------------------------------------------------------------------
 
@@ -1616,7 +2503,16 @@ EXAMPLES = {
     "pantry-dashboard": (pantry_dashboard, {"accent": "#2F6B4F", "accent_pressed": "#24543E", "accent_soft": "#E4F1EA",
                                             "warn": "#8A4B00", "warn_soft": "#FFF1DC"}),
     "bike-repair-booking": (bike_repair_booking, {"accent": "#A34700", "accent_pressed": "#7F3700", "accent_soft": "#FFF1DC"}),
+    "swim-signup-directions": (swim_signup_directions, {"accent": "#0B6E8A", "accent_pressed": "#08566C", "accent_soft": "#E3F2F7"}),
+    "gym-for-everyone": (gym_for_everyone, {"accent": "#4A3FA8", "accent_pressed": "#382F85", "accent_soft": "#ECEAF9", "figure": "#1B2430",
+                                            "warn": "#8A4B00", "warn_soft": "#FFF1DC",
+                                            "night": "#10131F", "night_text": "#FFFFFF", "night_muted": "#B7BDCB",
+                                            "night_accent": "#C9F26B", "night_warn": "#FFC46B"}),
 }
+
+# Nobody has reviewed these: what the agent proposed stays proposed, so `proto.check` reports the
+# end of the flow as a dead end until a person accepts it.
+WAITS_FOR_A_PERSON = {"gym-for-everyone"}
 
 
 def accept_as_maintainer(cli, path, end_states, decisions, states=(), required=()):
@@ -1710,8 +2606,9 @@ def main(argv=None):
     for name in sorted(EXAMPLES):
         if args.only and name != args.only:
             continue
+        accept = args.accept and name not in WAITS_FOR_A_PERSON
         try:
-            path, accepted, report = build(args.cli, args.out, name, args.accept, args.shots)
+            path, accepted, report = build(args.cli, args.out, name, accept, args.shots)
         except (BuildError, OSError) as e:
             print("error: %s: %s" % (name, e), file=sys.stderr)
             return 1
@@ -1728,8 +2625,8 @@ def main(argv=None):
         for f in report["findings"]:
             print("  finding: %s (%s) %s" % f)
             failed |= f[1] in ("blocker", "major")
-        failed |= args.accept and not report["flowOk"]
-        if not args.accept:
+        failed |= accept and not report["flowOk"]
+        if not accept:
             print("  left as proposals: the agent's end states and decisions; flow.deadEnd and the scenarios that "
                   "expect an end state fail until a person accepts them")
     if failed and args.accept:

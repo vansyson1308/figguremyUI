@@ -34,7 +34,9 @@
 //! - **A drag has no direction.** "On drag" fires whatever way the animation goes.
 //! - **Time is not measured.** [`StepAction::Wait`] lets every pending "after delay" of what shows
 //!   fire, the shortest first, and follows the chain they set off; the delay of a mouse enter,
-//!   leave, down or up trigger is not waited out.
+//!   leave, down or up trigger is not waited out. A delay of a screen that an overlay covers goes
+//!   on counting in the player and fires as the overlay closes if its time is over by then; here
+//!   the next wait after the overlay closed fires it.
 //! - **Scrolling, devices and responsive layout are not modelled.** "Scroll to" and "open link"
 //!   change no state and are only reported; frames keep the size they have in the file.
 //! - **The player's own keys** (R to restart, the arrows stepping through frames) are not part of
@@ -66,6 +68,11 @@
 //! - **Restart.** The player's restart forgets which frame each section showed last and starts
 //!   from the file as the editor has it. There is no step for it: a run that needs a fresh start
 //!   is a new [`Sim`]. `difference_restart_forgets_the_sections_which_only_a_new_simulator_does`
+//! - **A pointer that rests.** After a click the player's pointer is still where it was. When what
+//!   comes up has a layer there that reacts to being hovered or entered, the player fires it at
+//!   once. Here no step has put the pointer there, so nothing happens until one does
+//!   (`present/walk_parity_tests.rs`).
+//!   `difference_a_layer_that_comes_up_under_a_resting_pointer_reacts`
 //!
 //! A "change to" settles as the player's does: variable bindings are applied again, so an instance
 //! whose variant property is bound to a string variable (`componentProperties/<prop>`) is put
@@ -79,15 +86,16 @@
 //! show) get their ids when the simulator's copy is changed, so a stored scenario can't name
 //! them: name the instance, and say what it must show with `expect.variants`.
 //!
-//! `raise_fixed`, `relayout` and `settle` repeat what the player does to its own copy (`ui-egui`'s
-//! `present`); the two are kept in step by hand until the player calls one shared implementation.
+//! How the copy is laid out, how far it scrolls, where an overlay sits and which layer under the
+//! pointer takes an input are [`crate::proto_view`]'s, for the player and the simulator alike.
+//! `settle` repeats what the player does to its own copy (`ui-egui`'s `present`).
 
 use std::collections::{HashMap, HashSet};
 
 use figcraft_color::Color;
 use figcraft_doc::design::{Expect, Gesture, StepAction};
-use figcraft_doc::proto::{OverlayAnchor, OverlayPosition, ScrollPosition};
-use figcraft_doc::{Document, NodeId, NodeKind};
+use figcraft_doc::proto::{OverlayAnchor, OverlayPosition};
+use figcraft_doc::{Document, NodeId};
 use figcraft_geom::Rect;
 use serde::Serialize;
 
@@ -96,15 +104,16 @@ mod expect;
 mod render;
 mod state;
 mod steps;
-mod vars;
+pub(crate) mod vars;
 
 #[cfg(test)]
 pub(crate) mod tests;
 
 pub(crate) use expect::names_variant;
-pub use render::{render, render_png};
+pub(crate) use render::blend;
+pub use render::{layer_rect, render, render_png};
 pub use state::{OverlayInfo, State, VariantInfo};
-pub(crate) use steps::gesture_name;
+pub(crate) use steps::{gesture_name, reacting, shows_in, trigger_of};
 pub use vars::find_variable;
 
 /// The most "after delay" interactions one [`StepAction::Wait`] follows before it reports a loop.
@@ -160,7 +169,12 @@ struct Temp {
     actions: Vec<figcraft_doc::proto::Action>,
 }
 
+/// How the texts a variable decides are shown instead ([`Sim::dressed`]): changes a copy of the
+/// document before it is laid out, and leaves the prototype's own values alone.
+pub(crate) type Dress = std::sync::Arc<dyn Fn(&mut Document) + Send + Sync>;
+
 /// A prototype being played headless.
+#[derive(Clone)]
 pub struct Sim {
     /// The file as it was given, to tell what the prototype changed.
     original: Document,
@@ -179,6 +193,8 @@ pub struct Sim {
     /// A hover or press in effect: the next step reverts to it first, unless the step is a click
     /// on the hovered layer (see the module docs).
     temp: Option<Temp>,
+    /// Texts shown otherwise than the prototype says.
+    dress: Option<Dress>,
 }
 
 impl Sim {
@@ -199,14 +215,50 @@ impl Sim {
             sections: HashMap::new(),
             delays_fired: HashSet::new(),
             temp: None,
+            dress: None,
         };
         sim.relayout();
         Ok(sim)
     }
 
+    /// The same prototype with some texts shown otherwise: conditions, what a scenario expects a
+    /// text to read and every variable keep the prototype's own values.
+    pub(crate) fn dressed(mut self, dress: Option<Dress>) -> Sim {
+        if dress.is_some() {
+            self.dress = dress;
+            self.relayout();
+        }
+        self
+    }
+
     /// The document as it plays now: the copy with what the prototype changed.
     pub fn document(&self) -> &Document {
         &self.shown
+    }
+
+    /// The document as designed, with what the prototype changed (before instances play their
+    /// variants' interactions) and its texts as they are shown ([`dressed`](Self::dressed)).
+    pub(crate) fn dressed_design(&self) -> std::borrow::Cow<'_, Document> {
+        let Some(dress) = &self.dress else { return std::borrow::Cow::Borrowed(&self.design) };
+        let mut d = self.design.clone();
+        dress(&mut d);
+        std::borrow::Cow::Owned(d)
+    }
+
+    /// The prototype as it is when the viewer begins `action`, when that differs from now: a
+    /// hover or press left by the step before has ended ([`step`](Self::step) reverts it first).
+    pub(crate) fn before(&self, action: &StepAction) -> Option<Sim> {
+        if self.temp.is_none() || self.hover_stays_for(action) {
+            return None;
+        }
+        let mut s = self.clone();
+        s.revert();
+        Some(s)
+    }
+
+    /// Whether a hover or press is in effect, which the next step ends.
+    pub(crate) fn passing(&self) -> bool {
+        self.temp.is_some()
     }
 
     /// The screen showing.
@@ -247,10 +299,7 @@ impl Sim {
     /// `design` as it plays: instances play their variants' interactions and fixed layers sit on
     /// top (the player's `relayout`, without the resizing a device or responsive prototype does).
     fn relayout(&mut self) {
-        let mut d = self.design.clone();
-        crate::proto_run::play_interactions(&mut d);
-        raise_fixed(&mut d);
-        self.shown = d;
+        self.shown = crate::proto_view::lay_out(&self.dressed_design(), self.screen, None);
     }
 
     /// After an action changed `design` (since `before`): text resizes, instances follow and auto
@@ -314,27 +363,5 @@ pub(crate) fn label(doc: &Document, id: NodeId) -> String {
     match doc.node(id) {
         Some(n) => format!("`{}` ({id})", crate::error::prose(&n.name)),
         None => format!("layer {id}"),
-    }
-}
-
-/// Fixed layers take clicks (and draw) above the content that scrolls under them: each frame's
-/// fixed children move to the top of its children, keeping their order. The player does the same
-/// to its copy (`ui-egui`'s `present::raise_fixed`); the order decides which layer a key or a
-/// timer finds first.
-fn raise_fixed(doc: &mut Document) {
-    let fixed = |c: &NodeId| doc.node(*c).is_some_and(|c| c.scroll_position == ScrollPosition::Fixed);
-    let moves: Vec<(NodeId, Vec<NodeId>)> = doc
-        .nodes()
-        .filter(|n| !matches!(n.kind, NodeKind::Page { .. }) && n.children.iter().any(fixed))
-        .filter_map(|n| {
-            let (top, mut order): (Vec<NodeId>, Vec<NodeId>) = n.children.iter().partition(|c| fixed(c));
-            order.extend(top);
-            (order != n.children).then_some((n.id, order))
-        })
-        .collect();
-    for (id, order) in moves {
-        if let Some(n) = doc.node_mut(id) {
-            n.children = order;
-        }
     }
 }

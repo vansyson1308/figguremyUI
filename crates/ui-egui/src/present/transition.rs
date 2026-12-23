@@ -1,6 +1,6 @@
 use super::{
-    Affine, BTreeMap, Direction, Document, HashMap, HashSet, Node, NodeId, OverlayPosition, Paint, PaintKind, Point, Rect, Transition, Vec2,
-    VecDeque, pos2,
+    Affine, BTreeMap, Direction, Document, HashMap, HashSet, Node, NodeId, OverlayAnchor, OverlayPosition, Paint, PaintKind, Point, Rect, Transition,
+    Vec2, VecDeque, pos2,
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -234,21 +234,27 @@ pub fn transition_frames(tr: Transition, t: f32) -> FramePlacement {
 /// (screen points) from the top-left of `anchor`, the layer that opened it; without an offset,
 /// right below it.
 pub fn overlay_rect(pos: OverlayPosition, base: Rect, size: Vec2, anchor: Option<Rect>, offset: Option<Vec2>) -> Rect {
-    let cx = base.center().x - size.x / 2.0;
-    let cy = base.center().y - size.y / 2.0;
-    let (x, y) = match pos {
-        OverlayPosition::Center => (cx, cy),
-        OverlayPosition::TopLeft => (base.min.x, base.min.y),
-        OverlayPosition::TopCenter => (cx, base.min.y),
-        OverlayPosition::TopRight => (base.max.x - size.x, base.min.y),
-        OverlayPosition::BottomLeft => (base.min.x, base.max.y - size.y),
-        OverlayPosition::BottomCenter => (cx, base.max.y - size.y),
-        OverlayPosition::BottomRight => (base.max.x - size.x, base.max.y - size.y),
-        OverlayPosition::Manual => match (anchor, offset) {
-            (Some(a), Some(o)) => (a.min.x + o.x, a.min.y + o.y),
-            (Some(a), None) => (a.min.x, a.max.y),
-            (None, _) => (cx, cy),
-        },
+    anchored_overlay_rect(pos, OverlayAnchor::default(), base, size, anchor, offset)
+}
+
+/// [`overlay_rect`] for an overlay whose position is measured on the screen or, when `anchor_to`
+/// says so and a layer on the screen opened it, on that layer. The rule is the engine's
+/// ([`figcraft_engine::proto_view::overlay_rect`]), which the simulator places overlays by too.
+pub fn anchored_overlay_rect(
+    position: OverlayPosition,
+    anchor_to: OverlayAnchor,
+    base: Rect,
+    size: Vec2,
+    anchor: Option<Rect>,
+    offset: Option<Vec2>,
+) -> Rect {
+    let page = |r: Rect| figcraft_geom::Rect::new(f64::from(r.min.x), f64::from(r.min.y), f64::from(r.max.x), f64::from(r.max.y));
+    let at = figcraft_engine::proto_view::OverlayPlace {
+        position,
+        anchor_to,
+        anchor: anchor.map(page),
+        offset: offset.map(|o| [f64::from(o.x), f64::from(o.y)]),
     };
-    Rect::from_min_size(pos2(x, y), size)
+    let r = figcraft_engine::proto_view::overlay_rect(page(base), (f64::from(size.x), f64::from(size.y)), at);
+    Rect::from_min_size(pos2(r.x0 as f32, r.y0 as f32), size)
 }

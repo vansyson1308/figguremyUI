@@ -844,6 +844,7 @@ fn joining_dialog(app: &mut FigApp, ctx: &egui::Context) -> bool {
     let t = Tokens::get(ctx);
     let (mut open, mut cancel, mut retry) = (true, false, false);
     crate::dialogs::window(tr("Join live session"), ctx).id(egui::Id::unique("Join live session")).open(&mut open).show(ctx, |ui| {
+        crate::a11y::dialog(ui);
         ui.set_width(380.0);
         match &failed {
             None => {
@@ -1352,6 +1353,7 @@ pub fn join_dialog(app: &mut FigApp, ctx: &egui::Context) {
     let mut go = false;
     let focus = std::mem::take(&mut app.ui.live.focus_join);
     crate::dialogs::window(tr("Join live session"), ctx).id(egui::Id::unique("Join live session")).open(&mut open).show(ctx, |ui| {
+        crate::a11y::dialog(ui);
         ui.set_width(380.0);
         widgets::label(ui, tr("Type the join code you were given, or paste an invite link."), t.text);
         ui.horizontal(|ui| {
@@ -1422,6 +1424,7 @@ pub fn publish_dialog(app: &mut FigApp, ctx: &egui::Context) {
     // A first look at an address already filled in.
     ask |= focus && !address.is_empty() && !keyed && info.is_none();
     crate::dialogs::window(tr("Publish to server"), ctx).id(egui::Id::unique("Publish to server")).open(&mut open).show(ctx, |ui| {
+        crate::a11y::dialog(ui);
         ui.set_width(380.0);
         widgets::label(
             ui,
@@ -1515,6 +1518,7 @@ fn published_dialog(app: &mut FigApp, ctx: &egui::Context) {
     // The browser keeps only your name across reloads, so nothing remembers the token there.
     let note = if app.session.live.can_host() { OWNER_NOTE } else { BROWSER_OWNER_NOTE };
     crate::dialogs::window(tr("File published"), ctx).id(egui::Id::unique("File published")).open(&mut open).show(ctx, |ui| {
+        crate::a11y::dialog(ui);
         ui.set_width(400.0);
         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
         widgets::label(ui, &trf("{name} is on the server.", &[("name", &p.name)]), t.text);

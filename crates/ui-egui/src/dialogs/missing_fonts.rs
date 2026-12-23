@@ -78,7 +78,10 @@ pub fn show(app: &mut FigApp, ctx: &egui::Context) {
     let t = Tokens::get(ctx);
     let mut open = true;
     let mut clicks = Clicks::default();
-    crate::dialogs::window(tr("Missing fonts"), ctx).open(&mut open).show(ctx, |ui| clicks = body(ui, &t, shown));
+    crate::dialogs::window(tr("Missing fonts"), ctx).open(&mut open).show(ctx, |ui| {
+        crate::a11y::dialog(ui);
+        clicks = body(ui, &t, shown);
+    });
     let close = !open || clicks.close;
     act(app, clicks);
     if close {
@@ -141,6 +144,7 @@ fn body(ui: &mut egui::Ui, t: &Tokens, shown: &Shown) -> Clicks {
                     clicks.download = Some(m.family.clone());
                 }
             }
+            crate::a11y::scroll_dialog(ui);
         });
     }
     if shown.consent.is_some() {

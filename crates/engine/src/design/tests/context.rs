@@ -327,7 +327,7 @@ fn get_reports_everything_with_counts_and_missing_links() {
     assert_eq!(r["missingLinks"], json!([]));
     assert_eq!(
         r["counts"],
-        json!({"assumptions": 2, "untestedAssumptions": 1, "decisions": 1, "proposedDecisions": 1, "scenarios": 0, "endStates": 0, "states": 0, "requiredElements": 0, "unlinkedRequiredElements": 0, "findings": 1, "openFindings": 1, "alternatives": 0, "missingLinks": 0, "requiredFacts": 0})
+        json!({"assumptions": 2, "untestedAssumptions": 1, "decisions": 1, "proposedDecisions": 1, "scenarios": 0, "endStates": 0, "states": 0, "requiredElements": 0, "unlinkedRequiredElements": 0, "findings": 1, "openFindings": 1, "alternatives": 0, "missingLinks": 0, "requiredFacts": 0, "evidence": 0, "handovers": 0})
     );
     assert_eq!(r["assumptions"][0]["links"], json!([button]));
     assert_eq!(r["decisions"][0]["author"], AGENT_NAME);

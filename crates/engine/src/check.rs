@@ -39,6 +39,13 @@ pub struct Found {
     pub suggestion: String,
 }
 
+/// Why rule `rule` could not measure, as a code (`image`, `gradient`, `noFont`…), from the evidence
+/// of what it found; `None` for a rule that measures. Codes stay the same from version to version,
+/// so what reads them (the panel's plain words, an agent) needn't read the sentence.
+pub fn reason(rule: &str, evidence: &str) -> Option<&'static str> {
+    crate::design::unmeasured_reason(rule, evidence)
+}
+
 /// What a run of a rule looks at.
 #[derive(Clone, Copy, Debug)]
 pub struct Scope<'a> {

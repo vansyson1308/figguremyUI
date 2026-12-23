@@ -19,15 +19,23 @@ mod alternatives;
 mod checks;
 mod compare;
 mod context;
+mod duplicates;
+mod evidence;
 mod findings;
+mod handover;
+mod impact;
 mod input;
+mod reproduce;
 mod required;
+mod reuse;
 #[cfg(test)]
 mod tests;
+mod waiting;
 
 use crate::cmd::CommandSpec;
 
 pub use checks::{MAX_FACTS, min_stage, rules, shown_in_states};
+pub(crate) use checks::{measured, shown_layers, unmeasured_reason};
 pub(crate) use input::{USER, actor, agent, author_name};
 
 pub fn specs() -> Vec<CommandSpec> {
@@ -35,5 +43,12 @@ pub fn specs() -> Vec<CommandSpec> {
     all.extend(required::specs());
     all.extend(findings::specs());
     all.extend(alternatives::specs());
+    all.extend(impact::specs());
+    all.extend(duplicates::specs());
+    all.extend(reuse::specs());
+    all.extend(waiting::specs());
+    all.extend(reproduce::specs());
+    all.extend(evidence::specs());
+    all.extend(handover::specs());
     all
 }

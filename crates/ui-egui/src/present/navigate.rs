@@ -1,11 +1,11 @@
-use super::scroll::{apply_scroll, clamp_scroll, fit_viewport, page_settings, raise_fixed, viewport};
+use super::scroll::{clamp_scroll, page_settings, viewport};
 use super::{Anim, Arc, Document, Easing, NodeId, Presenter, Scroller, Snapshot, Transition, Trigger, Value, Visit, json};
 
 impl Presenter {
     /// Close the top overlay; it animates out with its opening transition reversed.
     pub(super) fn close_overlay(&mut self, now: f64) -> bool {
         let Some(o) = self.overlays.pop() else { return false };
-        if !matches!(o.transition, Transition::Instant) && o.dur > 0.0 {
+        if !matches!(o.transition, Transition::Instant) && self.lasts(o.dur) > 0.0 {
             // An overlay closed mid-opening reverses from where it got to.
             let shown = ((now - o.opened) / o.dur).clamp(0.0, 1.0);
             self.closing.push((now - (1.0 - shown) * o.dur, o));
@@ -71,14 +71,7 @@ impl Presenter {
     /// when the prototype is responsive (its constraints and auto layout respond), instances
     /// playing their variants' interactions and fixed layers on top.
     pub(super) fn relayout(&mut self) {
-        let mut d = self.design.clone();
-        if let Some(d) = d.as_mut() {
-            if let Some(size) = self.fit {
-                figcraft_engine::cmd::proto::respond(d, self.current, size);
-            }
-            figcraft_engine::proto_run::play_interactions(d);
-            raise_fixed(d);
-        }
+        let d = self.design.as_ref().map(|d| figcraft_engine::proto_view::lay_out(d, self.current, self.fit));
         self.uses_pads = d.as_ref().is_some_and(figcraft_doc::proto::uses_gamepad);
         self.doc = d;
         self.rev += 1;
@@ -112,10 +105,7 @@ impl Presenter {
             return Some(d.clone());
         }
         let doc = self.doc.as_ref()?;
-        let mut d = apply_scroll(doc, &self.scroll);
-        if let Some(vp) = viewport(doc, self.current) {
-            fit_viewport(&mut d, self.current, vp);
-        }
+        let d = figcraft_engine::proto_view::show(doc, self.current, &self.scroll);
         self.display = Some((self.rev, d.clone()));
         Some(d)
     }
@@ -167,6 +157,7 @@ impl Presenter {
             "zoom": self.zoom,
             "flinging": self.fling.is_some(),
             "gamepad": self.uses_pads,
+            "reducedMotion": self.still,
             "linkNotice": self.link_notice.as_ref().map(|(url, ..)| url),
         })
     }
@@ -183,6 +174,8 @@ impl Presenter {
 
     /// Start a transition from the state as it is now; call before changing the state.
     pub(super) fn begin(&mut self, transition: Transition, dur: f64, easing: Easing, now: f64) {
+        // (Going back plays what a screen came with: it may have come before motion was reduced.)
+        let dur = self.lasts(dur);
         let Some(from_doc) = self.display() else { return };
         let from_tex = self.textures.get(&self.current).cloned();
         self.anim = if matches!(transition, Transition::Instant) || dur <= 0.0 {

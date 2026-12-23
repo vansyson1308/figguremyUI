@@ -15,6 +15,8 @@ use crate::design_context::{MIN_WIDTH, Section, field_id};
 use crate::theme::Tokens;
 use crate::{FigApp, NoServices};
 
+mod keyboard;
+
 /// The app in a window of a given size.
 struct Win {
     ctx: egui::Context,
@@ -448,7 +450,6 @@ fn scenarios_run_and_show_the_step_that_failed_and_the_flow_check_lists_facts() 
     let mut w = Win::new(s);
     w.open(Section::Flow);
     assert!(w.says("Continue reaches Done") && w.says("The one action works") && w.says("1 step"));
-    assert!(w.says("AI agents and the command line write scenarios"), "said once, quietly: steps aren't edited here");
     assert_eq!(w.shown()["scenarioRun"], Value::Null);
     w.button("Run all");
     let run = w.shown()["scenarioRun"].clone();
@@ -467,7 +468,8 @@ fn scenarios_run_and_show_the_step_that_failed_and_the_flow_check_lists_facts() 
     w.button("Check the flow");
     let problems = w.shown()["flowCheck"]["problems"].clone();
     assert!(problems.as_array().unwrap().iter().any(|p| p["rule"] == "flow.deadEnd" && p["nodes"] == json!([done])), "{problems}");
-    assert!(w.says("flow.deadEnd") && w.says("2 of 2 screens can be reached"));
+    assert!(w.says("People who get to this screen can't go on or back.") && w.says("2 of 2 screens can be reached"));
+    assert!(!w.says("flow.deadEnd"), "the rule's id and its own words wait under Details");
     // Its layer is a link: the problem can be gone to.
     w.run("select.set", json!({"ids": []}));
     w.press("Done", 0);
@@ -483,6 +485,41 @@ fn scenarios_run_and_show_the_step_that_failed_and_the_flow_check_lists_facts() 
     // Removing a scenario.
     w.press("Remove", 0);
     assert_eq!(w.design().scenarios.iter().map(|x| x.id.as_str()).collect::<Vec<_>>(), ["S2"]);
+}
+
+/// A step that works when it is sent to its button, and that nobody can make with a pointer: the
+/// panel says so beside "Passed", names what is in the way in the interface's language, shows
+/// where, and stops saying it once the design is repaired.
+#[test]
+fn a_scenario_that_passes_over_a_covered_button_says_what_covers_it() {
+    let (mut s, home, done, go) = two_screens();
+    let notice = idv(&ex(&mut s, "frame.create", json!({"x": 0, "y": 0, "width": 360, "height": 640, "parent": home, "name": "Notice"})));
+    ex(&mut s, "proto.interaction.add", json!({"id": notice, "trigger": {"type": "onClick"}, "actions": [{"type": "scrollTo", "dest": go}]}));
+    ex(&mut s, "proto.scenario.add", json!({"name": "Continue", "start": home, "steps": [{"click": go}], "expect": {"screen": done}}));
+    let mut w = Win::new(s);
+    w.open(Section::Flow);
+    w.button("Run all");
+    let result = w.shown()["scenarioRun"]["results"][0].clone();
+    assert_eq!((&result["passed"], &result["outOfReach"]), (&json!(true), &json!([{"step": 0, "reason": "covered", "layer": go, "cover": notice}])));
+    assert!(w.says("Passed") && w.says("A pointer can't do this"), "both are said: {:?}", w.texts());
+    let sentence = "“Continue” is covered by “Notice” where it was tried, and no other part of it is free.";
+    assert!(w.says(sentence), "{:?}", w.texts());
+    // Numbers and the engine's words only when asked for.
+    let raw = w.run("proto.hitTest", json!({"target": go}))["message"].as_str().unwrap().to_string();
+    assert!(!w.says(&raw) && !w.says("Tried at"));
+    w.button("Details");
+    assert!(w.says(&raw) && w.says("Tried at") && w.says("nobody tried it"));
+    // What there is to move is selected, and the canvas marks both.
+    w.button("Show it on the canvas");
+    assert_eq!(w.app.session.selection(), vec![notice]);
+    let pointed = w.shown()["pointed"].clone();
+    assert_eq!((&pointed["layer"], &pointed["cover"]), (&json!(go), &json!(notice)), "{pointed}");
+    assert!(pointed["point"].is_array(), "{pointed}");
+    // An ordinary edit: the mark was about the file as it was.
+    w.run("node.set", json!({"id": notice, "props": {"y": 2000}}));
+    assert_eq!(w.shown()["pointed"], Value::Null);
+    w.button("Run all");
+    assert!(w.says("Passed") && !w.says("A pointer can't do this"), "{:?}", w.texts());
 }
 
 #[test]
@@ -597,17 +634,21 @@ fn an_alternative_is_made_compared_by_facts_and_chosen_with_a_reason() {
     assert!(w.shown()["refused"]["message"].as_str().unwrap().contains("`constraint`"), "and the limit it is made under");
     w.fill("The limit it is made under (“one thumb, no scrolling”)", "Reachable with one thumb, no scrolling");
     w.fill("What are the alternatives trying to find out? (optional)", "Does the action need to be at the bottom?");
+    w.fill("The one thing it changes (optional)", "The action moves to the bottom");
     w.button("Make the alternative");
     let set = w.design().alternatives[0].clone();
     assert_eq!((set.source, set.members.len(), set.question.as_str()), (home, 1, "Does the action need to be at the bottom?"));
     let copy = set.members[0].node;
     assert_eq!(w.app.session.doc().unwrap().node(copy).unwrap().name, "Home / One thumb");
     assert!(w.says("One thumb") && w.says("Reachable with one thumb, no scrolling"));
+    assert_eq!(set.members[0].changes, "The action moves to the bottom");
+    assert!(w.says("Changes") && w.says("The action moves to the bottom"));
     // Compare: a table of counts and what the engine warns about, no ranking.
     w.button("Compare");
     let compare = w.shown()["compare"].clone();
     assert_eq!((compare["set"].clone(), compare["members"].clone()), (json!("V1"), json!(2)));
     assert!(compare["warnings"][0].as_str().unwrap().contains("identical to the source"), "{compare}");
+    assert!(w.says("One thumb keeps the same") && !w.says("One thumb leaves out"));
     assert!(w.says("Layers that react") && w.says("Original") && w.says("Home (the original)") && w.says("identical to the source"));
     let texts = w.panel_reads();
     assert!(texts.contains("layers that react"), "{texts}");
@@ -678,6 +719,12 @@ fn long_file() -> Session {
         "design.alternative.create",
         json!({"source": home, "name": "Một ngón cái", "constraint": LONG_VI, "intent": LONG_VI, "question": LONG_VI}),
     );
+    ex(
+        &mut s,
+        "design.evidence.add",
+        json!({"kind": "human", "claim": LONG_VI, "passed": false, "result": LONG_VI, "source": LONG_VI, "nodes": [home, done]}),
+    );
+    ex(&mut s, "design.handover.keep", json!({"note": LONG_VI}));
     // A long name on the screen and on the layer the panel's buttons and links name.
     ex(&mut s, "node.set", json!({"id": home, "props": {"name": "Màn hình y lệnh thuốc trong ca trực đêm của khoa hồi sức tích cực"}}));
     ex(&mut s, "node.set", json!({"id": go, "props": {"name": "Nút xác nhận đã phát thuốc cho bệnh nhân ở giường này"}}));
@@ -847,7 +894,7 @@ fn scenarios_say_who_wrote_them_and_a_run_says_it_was_simulated() {
     let run = w.shown()["scenarioRun"].clone();
     assert_eq!(run["simulated"], json!(true));
     assert_eq!(run["notModelled"].as_array().map(Vec::len), Some(figcraft_engine::proto_verify::NOT_MODELLED.len()));
-    let line = "Simulated (not modelled: animation and timing; scroll position; drag direction; the device frame and responsive resizing; pointer hit-testing; a gesture step is one trigger; the player's own keys; widgets)";
+    let line = "Simulated (not modelled: animation and timing; scroll position; drag direction; the device frame and responsive resizing; a gesture step is one trigger; the player's own keys; widgets)";
     assert!(w.says(line), "one quiet line, so a pass isn't read as a watched session: {:?}", w.texts());
 }
 
@@ -1298,7 +1345,12 @@ fn a_stored_check_says_which_rule_measured_it() {
     ex(&mut s, "design.check.record", json!({"rules": ["scenario.none"]}));
     let mut w = Win::new(s);
     w.open(Section::Findings);
+    assert!(w.says("No scenario checks that this flow works.") && w.says("What to do next"), "{:?}", w.texts());
+    assert!(!w.says("scenario.none"));
+    w.button("Details");
     assert!(w.says("Measured by the rule") && w.says("scenario.none"), "{:?}", w.texts());
+    w.button("Hide the details");
+    assert!(!w.says("scenario.none"));
     assert!(!w.texts().iter().any(|t| t == "Raised by"), "{:?}", w.texts());
 }
 
@@ -1339,4 +1391,201 @@ fn a_new_forms_first_field_shows_with_its_whole_focus_ring() {
     let field = w.controls("What must the design show, and where?")[0];
     let ring = field.expand(6.0 + crate::a11y::RING_MARGIN);
     assert!(body.contains_rect(ring), "the ring {ring:?} inside the body {body:?}");
+}
+
+/// The middle of layer `id` in the window.
+fn on_canvas(w: &Win, id: NodeId) -> Pos2 {
+    let b = w.app.session.doc().unwrap().world_bounds(id).unwrap();
+    let c = b.center();
+    let at = w.app.to_screen(c.x, c.y);
+    assert!(w.app.canvas.rect.contains(at), "{id} is on the part of the canvas that shows");
+    at
+}
+
+/// A person writes a scenario from nothing: what it is about, where it starts and what is
+/// clicked, both by pointing at the canvas, and what should be true, read off the prototype.
+#[test]
+fn a_scenario_is_written_by_hand_and_passes() {
+    let (s, home, done, go) = two_screens();
+    let mut w = Win::new(s);
+    w.run("view.zoomFit", json!({}));
+    w.open(Section::Flow);
+    w.button("New scenario");
+    // The form opens with the keyboard in its first field.
+    w.type_text("Continue to the end");
+    w.button("Save");
+    assert!(w.says("Choose the screen it starts on."), "{:?}", w.texts());
+    w.button("Pick on the canvas");
+    assert_eq!(w.shown()["picking"], json!(true));
+    assert!(w.says("Click the layer on the canvas. Esc cancels."));
+    // A click on the button inside it means its screen.
+    let on_button = on_canvas(&w, go);
+    w.click(on_button);
+    assert_eq!(w.shown()["picking"], json!(false));
+    assert!(w.app.session.ds().unwrap().selection.is_empty(), "the click chose a layer for the form and selected nothing");
+    w.button("Save");
+    let stored = w.design().scenarios.clone();
+    assert_eq!((stored.len(), stored[0].name.as_str(), stored[0].start), (1, "Continue to the end", home));
+
+    // It goes on to the first step. Without a layer the engine says what is missing.
+    assert!(w.says("What does the person do?") && w.says("No layer chosen yet."));
+    w.button("Save");
+    assert!(w.design().scenarios[0].steps.is_empty());
+    // Escape ends the pick and keeps the form.
+    w.button("Pick on the canvas");
+    w.key(Key::Escape);
+    assert_eq!((w.shown()["picking"].clone(), w.shown()["form"].clone()), (json!(false), json!("step")), "{}", w.shown());
+    w.button("Pick on the canvas");
+    w.click(on_button);
+    assert!(!w.says("No layer chosen yet."));
+    w.button("Fill in what happens now");
+    assert!(w.says("The screen is “Done”"), "{:?}", w.texts());
+    w.button("Save");
+    let sc = w.design().scenarios[0].clone();
+    assert_eq!((sc.steps.len(), sc.steps[0].action.node(), sc.steps[0].expect.screen), (1, Some(go), Some(done)));
+    w.button("Run");
+    assert_eq!(w.shown()["scenarioRun"]["results"][0]["passed"], json!(true));
+
+    // Another step, copied, moved and taken away: each is one command and one undo step.
+    w.press("Duplicate step 1", 0);
+    w.press("Edit", 2);
+    w.button("Wait");
+    w.button("Save");
+    let kinds = |w: &Win| -> Vec<bool> { w.design().scenarios[0].steps.iter().map(|s| s.action.node().is_some()).collect() };
+    assert_eq!(kinds(&w), [true, false]);
+    w.button("Move step 2 earlier");
+    assert_eq!(kinds(&w), [false, true]);
+    w.button("Remove step 1");
+    assert_eq!(kinds(&w), [true]);
+    w.run("edit.undo", json!({}));
+    assert_eq!(kinds(&w), [false, true]);
+}
+
+/// A deleted button that comes back under its old name is not taken for it: the panel says what
+/// is gone, and the scenario follows the layer a person points at.
+#[test]
+fn a_scenario_whose_layer_is_gone_is_mended_by_pointing_at_the_new_one() {
+    let (mut s, home, done, go) = two_screens();
+    ex(&mut s, "proto.scenario.add", json!({"name": "Go on", "start": home, "steps": [{"click": go, "expect": {"screen": done}}]}));
+    ex(&mut s, "edit.delete", json!({"ids": [go]}));
+    let again = json!({"x": 20, "y": 20, "width": 120, "height": 48, "parent": home, "props": {"name": "Continue"}});
+    let new = idv(&ex(&mut s, "shape.rectangle", again));
+    ex(&mut s, "proto.interaction.add", json!({"id": new, "trigger": {"type": "onClick"}, "action": {"type": "navigate", "dest": done}}));
+    ex(&mut s, "select.set", json!({"ids": []}));
+    let mut w = Win::new(s);
+    w.run("view.zoomFit", json!({}));
+    w.open(Section::Flow);
+    let gone = format!("A layer this scenario uses is gone ({go}).");
+    assert!(w.says(&gone) && w.says("It is named in 1 place."), "{:?}", w.texts());
+    w.button("Run");
+    assert_eq!(w.shown()["scenarioRun"]["results"][0]["passed"], json!(false));
+    w.button("Pick on the canvas");
+    let at = on_canvas(&w, new);
+    w.click(at);
+    assert!(!w.says(&gone));
+    assert_eq!(w.design().scenarios[0].steps[0].action.node(), Some(new));
+    w.button("Run");
+    assert_eq!(w.shown()["scenarioRun"]["results"][0]["passed"], json!(true));
+    // The keyboard's way: the layer selected in the Layers list.
+    w.run("edit.undo", json!({}));
+    w.run("select.set", json!({"ids": [new]}));
+    w.button("Use the selected layer");
+    assert_eq!(w.design().scenarios[0].steps[0].action.node(), Some(new));
+}
+
+/// Two hands on one scenario: a step an agent changed while its form was open is not saved over.
+#[test]
+fn a_step_changed_meanwhile_is_not_saved_over() {
+    let (s, home, done, go) = two_screens();
+    let mut w = Win::new(s);
+    w.agent("proto.scenario.add", json!({"name": "Go on", "start": home, "steps": [{"click": go}, {"type": "wait"}]})).unwrap();
+    w.open(Section::Flow);
+    w.button("Show the steps");
+    w.press("Edit", 1);
+    assert!(w.controls("Duplicate step 2").is_empty(), "the other steps stay put while one is written");
+    w.agent("proto.scenario.step.set", json!({"id": "S1", "index": 0, "expect": {"screen": done}})).unwrap();
+    w.button("Save");
+    assert!(w.says("This step was changed while you were writing."));
+    assert_eq!(w.design().scenarios[0].steps[0].expect.screen, Some(done), "the agent's edit stands");
+    w.button("Cancel");
+    assert!(w.says("The screen is “Done”"));
+}
+
+/// The prototype at other sizes, from the panel: which width breaks what, in words, with a picture
+/// of it; the file, its undo history and its screens' own sizes stay as they are.
+#[test]
+fn other_sizes_are_tried_without_touching_the_file() {
+    let (mut s, home, ..) = two_screens();
+    // A word that fits the design's width and no narrower one.
+    ex(&mut s, "node.set", json!({"id": home, "props": {"layoutMode": "vertical", "width": 390}}));
+    let row = idv(&ex(&mut s, "frame.create", json!({"x": 0, "y": 0, "width": 390, "height": 60, "parent": home, "name": "Row"})));
+    ex(&mut s, "node.set", json!({"id": row, "props": {"clip": true, "layoutMode": "none", "layoutSizingHorizontal": "fill"}}));
+    ex(&mut s, "shape.rectangle", json!({"x": 330, "y": 10, "width": 50, "height": 40, "parent": row, "props": {"name": "Badge"}}));
+    let mut w = Win::new(s);
+    w.open(Section::Flow);
+    let before = w.app.session.doc().unwrap().clone();
+    assert!(w.says("Widths tried: 320, 360, 430, 768 px."), "by the design's own width: {:?}", w.texts());
+    w.button("Try other sizes");
+    let sizes = w.shown()["sizes"].clone();
+    let widths: Vec<f64> = sizes["cells"].as_array().unwrap().iter().filter_map(|c| c["width"].as_f64()).collect();
+    assert_eq!(widths, [320.0, 360.0, 430.0, 768.0], "{sizes}");
+    let clipped = sizes["problems"].as_array().unwrap().iter().position(|p| p["rule"] == "layout.clippedContent");
+    let clipped = clipped.unwrap_or_else(|| panic!("the badge is cut off on a narrow phone: {sizes}"));
+    assert!(w.says("320 px wide: ") && w.says("430 px wide: nothing new found"), "{:?}", w.texts());
+    assert!(w.says("Part of this is cut off by the frame around it."), "{:?}", w.texts());
+    // What it looks like there.
+    assert_eq!(sizes["picture"], Value::Null);
+    w.press("Show a picture", clipped);
+    assert_eq!(w.shown()["sizes"]["picture"], json!(clipped), "{:?}", w.shown()["refused"]);
+    let after = w.app.session.doc().unwrap().clone();
+    assert!(std::sync::Arc::ptr_eq(&before.node_arc(home).unwrap().clone(), after.node_arc(home).unwrap()), "the file is as it was");
+    // An edit makes the results old; a picture of the new file isn't passed off as theirs.
+    w.button("Hide the picture");
+    w.run("node.set", json!({"id": home, "props": {"name": "Start"}}));
+    assert!(w.says("The file has changed since this ran"));
+    w.press("Show a picture", clipped);
+    assert!(w.says("The file has changed since: try the sizes again first."), "{:?}", w.texts());
+    assert_eq!(w.shown()["sizes"]["picture"], Value::Null);
+    // The other question: the same widths with longer and with larger texts.
+    w.button("Try longer and larger texts");
+    let cells = w.shown()["sizes"]["cells"].clone();
+    assert_eq!(cells.as_array().map(Vec::len), Some(8), "{cells}");
+    assert!(w.says("320 px wide, longer texts: ") && w.says("768 px wide, texts at twice their size: "), "{:?}", w.texts());
+}
+
+/// What the simulator said and what a person saw stand apart, a change to the screen puts both
+/// out of date in words, and a version kept says which screen it was.
+#[test]
+fn what_is_known_says_how_and_goes_out_of_date_when_the_screen_changes() {
+    let (mut s, home, done, _) = two_screens();
+    ex(&mut s, "proto.scenario.add", json!({"name": "Stay", "start": home, "steps": [{"type": "wait"}]}));
+    let mut w = Win::new(s);
+    w.open(Section::Handover);
+    assert!(w.says("Nothing is recorded yet: whether this works isn't known."));
+    w.button("Run the scenarios and keep the results");
+    assert!(w.says("Simulated") && w.says("Held") && w.says("the simulator") && !w.says("Out of date"));
+    // What somebody saw, about the screen that is selected.
+    w.button("Write down what you saw");
+    assert!(w.says("Select the screens it is about on the canvas."));
+    w.button("Played");
+    w.fill("What did you want to know?", "The button is found without looking for it");
+    w.button("Save");
+    assert!(w.shown()["refused"]["message"].as_str().unwrap().contains("what was looked at"), "{}", w.shown()["refused"]);
+    w.run("select.set", json!({"ids": [done]}));
+    assert!(w.says("It is about the 1 selected layer."));
+    w.button("No");
+    w.fill("What happened?", "Scrolled past it twice");
+    w.button("Save");
+    let e = w.design().evidence[1].clone();
+    assert_eq!((e.kind.id(), e.passed, e.nodes.clone(), e.source.as_str()), ("player", false, vec![done], "user"));
+    assert!(w.says("Did not hold") && w.says("Scrolled past it twice"));
+    // Kept as a version, then a screen changes.
+    w.button("Keep this version");
+    w.fill("What is this version, or what is new in it?", "For Lan to build");
+    w.button("Keep");
+    assert!(w.says("The screens are as they were in H1.") && w.says("For Lan to build"));
+    w.run("node.set", json!({"id": done, "props": {"fill": "#FFEEDD"}}));
+    assert!(w.says("Out of date") && w.says("What it was about has changed since: look again before relying on it."));
+    assert!(w.says("1 screen differs from H1:") && w.says("Done (changed)"), "{:?}", w.panel_reads());
+    assert_eq!(w.shown()["counts"]["evidence"], json!(2));
 }

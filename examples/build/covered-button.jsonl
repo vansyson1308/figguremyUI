@@ -1,0 +1,82 @@
+// A control sheet for "does a finger reach it?" (proto.hitTest). Every scenario but the last passes when
+// its step is sent to the layer by name; the hit test tells them apart. Original, synthetic content.
+// Build it:  figguremyui-cli run examples/build/covered-button.jsonl --out /tmp/covered-button.figcraft
+// The phone that shows it: 390 × 844. The form is taller, so it scrolls.
+{"command": "proto.settings", "params": {"device": "Custom size", "width": 390, "height": 844}}
+{"command": "frame.create", "as": "form", "params": {"x": 0, "y": 0, "width": 390, "height": 1000, "name": "Đăng ký"}}
+{"command": "node.set", "params": {"id": {"$ref": "form"}, "props": {"fill": "#FFFFFF", "clip": true}}}
+{"command": "frame.create", "as": "next", "params": {"x": 470, "y": 0, "width": 390, "height": 844, "name": "Bước tiếp theo"}}
+{"command": "node.set", "params": {"id": {"$ref": "next"}, "props": {"fill": "#FFFFFF", "clip": true}}}
+{"command": "variable.createCollection", "params": {"name": "State"}}
+{"command": "variable.create", "params": {"collection": "State", "name": "notice_seen", "type": "boolean", "value": false}}
+{"command": "node.create", "params": {"type": "text", "parent": {"$ref": "form"}, "x": 24, "y": 56, "text": "Đăng ký lớp bơi", "props": {"fontSize": 28, "fill": "#1B2430", "name": "Đăng ký lớp bơi"}}}
+{"command": "node.create", "params": {"type": "text", "parent": {"$ref": "next"}, "x": 24, "y": 56, "text": "Đã sang bước tiếp theo", "props": {"fontSize": 24, "fill": "#1B2430", "name": "Đã sang bước tiếp theo"}}}
+// Uncovered.
+{"command": "node.create", "as": "back", "params": {"type": "frame", "name": "Quay lại", "parent": {"$ref": "form"}, "x": 24, "y": 112, "width": 342, "height": 52, "props": {"fill": "#E3F2F7", "cornerRadius": 12}}}
+{"command": "node.set", "params": {"id": {"$ref": "back"}, "props": {"layout": "horizontal", "mainAlign": "center", "crossAlign": "center"}}}
+{"command": "node.create", "params": {"type": "text", "parent": {"$ref": "back"}, "text": "Quay lại", "props": {"fontSize": 16, "fill": "#1B2430", "name": "Nhãn"}}}
+{"command": "node.set", "params": {"id": {"$ref": "back"}, "props": {"sizingH": "fixed", "sizingV": "fixed", "width": 342, "height": 52}}}
+{"command": "proto.interaction.add", "params": {"id": {"$ref": "back"}, "trigger": {"type": "onClick"}, "actions": [{"type": "navigate", "dest": {"$ref": "next"}}], "transition": {"type": "instant"}}}
+// A badge that reacts covers its middle: the rest of it still works.
+{"command": "node.create", "as": "schedule", "params": {"type": "frame", "name": "Xem lịch học", "parent": {"$ref": "form"}, "x": 24, "y": 180, "width": 342, "height": 52, "props": {"fill": "#E3F2F7", "cornerRadius": 12}}}
+{"command": "node.set", "params": {"id": {"$ref": "schedule"}, "props": {"layout": "horizontal", "mainAlign": "center", "crossAlign": "center"}}}
+{"command": "node.create", "params": {"type": "text", "parent": {"$ref": "schedule"}, "text": "Xem lịch học", "props": {"fontSize": 16, "fill": "#1B2430", "name": "Nhãn"}}}
+{"command": "node.set", "params": {"id": {"$ref": "schedule"}, "props": {"sizingH": "fixed", "sizingV": "fixed", "width": 342, "height": 52}}}
+{"command": "proto.interaction.add", "params": {"id": {"$ref": "schedule"}, "trigger": {"type": "onClick"}, "actions": [{"type": "navigate", "dest": {"$ref": "next"}}], "transition": {"type": "instant"}}}
+{"command": "node.create", "as": "badge", "params": {"type": "frame", "name": "Nhãn mới", "parent": {"$ref": "form"}, "x": 150, "y": 172, "width": 90, "height": 68, "props": {"fill": "#FFD27A", "cornerRadius": 8}}}
+{"command": "node.set", "params": {"id": {"$ref": "badge"}, "props": {"layout": "horizontal", "mainAlign": "center", "crossAlign": "center"}}}
+{"command": "node.create", "params": {"type": "text", "parent": {"$ref": "badge"}, "text": "Mới", "props": {"fontSize": 16, "fill": "#1B2430", "name": "Nhãn"}}}
+{"command": "node.set", "params": {"id": {"$ref": "badge"}, "props": {"sizingH": "fixed", "sizingV": "fixed", "width": 90, "height": 68}}}
+{"command": "proto.interaction.add", "params": {"id": {"$ref": "badge"}, "trigger": {"type": "onClick"}, "actions": [{"type": "setVariable", "variable": "notice_seen", "value": true}], "transition": {"type": "instant"}}}
+// A tint is painted over it and reacts to nothing: clicks go through.
+{"command": "node.create", "as": "morning", "params": {"type": "frame", "name": "Chọn ca sáng", "parent": {"$ref": "form"}, "x": 24, "y": 256, "width": 342, "height": 52, "props": {"fill": "#E3F2F7", "cornerRadius": 12}}}
+{"command": "node.set", "params": {"id": {"$ref": "morning"}, "props": {"layout": "horizontal", "mainAlign": "center", "crossAlign": "center"}}}
+{"command": "node.create", "params": {"type": "text", "parent": {"$ref": "morning"}, "text": "Chọn ca sáng", "props": {"fontSize": 16, "fill": "#1B2430", "name": "Nhãn"}}}
+{"command": "node.set", "params": {"id": {"$ref": "morning"}, "props": {"sizingH": "fixed", "sizingV": "fixed", "width": 342, "height": 52}}}
+{"command": "proto.interaction.add", "params": {"id": {"$ref": "morning"}, "trigger": {"type": "onClick"}, "actions": [{"type": "navigate", "dest": {"$ref": "next"}}], "transition": {"type": "instant"}}}
+{"command": "node.create", "as": "tint", "params": {"type": "rectangle", "name": "Lớp trang trí", "parent": {"$ref": "form"}, "x": 0, "y": 248, "width": 390, "height": 68, "props": {"fill": "#0B6E8A", "opacity": 0.12}}}
+// A frame that clips, in a frame that clips: the button lies below what they show.
+{"command": "node.create", "as": "offers", "params": {"type": "frame", "name": "Khung ưu đãi", "parent": {"$ref": "form"}, "x": 24, "y": 332, "width": 342, "height": 60, "props": {"fill": "#F4F6F8", "clip": true}}}
+{"command": "node.create", "as": "offerlist", "params": {"type": "frame", "name": "Danh sách ưu đãi", "parent": {"$ref": "offers"}, "x": 0, "y": 0, "width": 342, "height": 200, "props": {"fill": "none", "clip": true}}}
+{"command": "node.create", "as": "hidden", "params": {"type": "frame", "name": "Ưu đãi bị cắt", "parent": {"$ref": "offerlist"}, "x": 12, "y": 90, "width": 318, "height": 52, "props": {"fill": "#E3F2F7", "cornerRadius": 12}}}
+{"command": "node.set", "params": {"id": {"$ref": "hidden"}, "props": {"layout": "horizontal", "mainAlign": "center", "crossAlign": "center"}}}
+{"command": "node.create", "params": {"type": "text", "parent": {"$ref": "hidden"}, "text": "Ưu đãi bị cắt", "props": {"fontSize": 16, "fill": "#1B2430", "name": "Nhãn"}}}
+{"command": "node.set", "params": {"id": {"$ref": "hidden"}, "props": {"sizingH": "fixed", "sizingV": "fixed", "width": 318, "height": 52}}}
+{"command": "proto.interaction.add", "params": {"id": {"$ref": "hidden"}, "trigger": {"type": "onClick"}, "actions": [{"type": "navigate", "dest": {"$ref": "next"}}], "transition": {"type": "instant"}}}
+// The dialog that blocks what is behind it on purpose.
+{"command": "node.create", "as": "change", "params": {"type": "frame", "name": "Đổi thông tin", "parent": {"$ref": "form"}, "x": 24, "y": 408, "width": 342, "height": 52, "props": {"fill": "#E3F2F7", "cornerRadius": 12}}}
+{"command": "node.set", "params": {"id": {"$ref": "change"}, "props": {"layout": "horizontal", "mainAlign": "center", "crossAlign": "center"}}}
+{"command": "node.create", "params": {"type": "text", "parent": {"$ref": "change"}, "text": "Đổi thông tin", "props": {"fontSize": 16, "fill": "#1B2430", "name": "Nhãn"}}}
+{"command": "node.set", "params": {"id": {"$ref": "change"}, "props": {"sizingH": "fixed", "sizingV": "fixed", "width": 342, "height": 52}}}
+{"command": "node.create", "as": "dialog", "params": {"type": "frame", "name": "Hộp xác nhận", "x": 0, "y": 1080, "width": 310, "height": 180, "props": {"fill": "#FFFFFF", "cornerRadius": 16}}}
+{"command": "node.create", "params": {"type": "text", "parent": {"$ref": "dialog"}, "x": 24, "y": 24, "text": "Giữ thay đổi vừa rồi?", "props": {"fontSize": 18, "fill": "#1B2430", "name": "Giữ thay đổi vừa rồi?"}}}
+{"command": "node.create", "as": "keep", "params": {"type": "frame", "name": "Giữ", "parent": {"$ref": "dialog"}, "x": 24, "y": 100, "width": 262, "height": 52, "props": {"fill": "#0B6E8A", "cornerRadius": 12}}}
+{"command": "node.set", "params": {"id": {"$ref": "keep"}, "props": {"layout": "horizontal", "mainAlign": "center", "crossAlign": "center"}}}
+{"command": "node.create", "params": {"type": "text", "parent": {"$ref": "keep"}, "text": "Giữ", "props": {"fontSize": 16, "fill": "#FFFFFF", "name": "Nhãn"}}}
+{"command": "node.set", "params": {"id": {"$ref": "keep"}, "props": {"sizingH": "fixed", "sizingV": "fixed", "width": 262, "height": 52}}}
+{"command": "proto.interaction.add", "params": {"id": {"$ref": "keep"}, "trigger": {"type": "onClick"}, "actions": [{"type": "closeOverlay"}], "transition": {"type": "instant"}}}
+{"command": "proto.interaction.add", "params": {"id": {"$ref": "change"}, "trigger": {"type": "onClick"}, "actions": [{"type": "openOverlay", "dest": {"$ref": "dialog"}, "position": "center", "closeOnOutside": false}], "transition": {"type": "instant"}}}
+// The defect: the notice reacts to a click and lies over all of the button.
+{"command": "node.create", "as": "go", "params": {"type": "frame", "name": "Tiếp tục", "parent": {"$ref": "form"}, "x": 24, "y": 752, "width": 342, "height": 52, "props": {"fill": "#0B6E8A", "cornerRadius": 12}}}
+{"command": "node.set", "params": {"id": {"$ref": "go"}, "props": {"layout": "horizontal", "mainAlign": "center", "crossAlign": "center"}}}
+{"command": "node.create", "params": {"type": "text", "parent": {"$ref": "go"}, "text": "Tiếp tục", "props": {"fontSize": 16, "fill": "#FFFFFF", "name": "Nhãn"}}}
+{"command": "node.set", "params": {"id": {"$ref": "go"}, "props": {"sizingH": "fixed", "sizingV": "fixed", "width": 342, "height": 52}}}
+{"command": "proto.interaction.add", "params": {"id": {"$ref": "go"}, "trigger": {"type": "onClick"}, "actions": [{"type": "navigate", "dest": {"$ref": "next"}}], "transition": {"type": "instant"}}}
+{"command": "node.create", "as": "notice", "params": {"type": "frame", "name": "Bảng thông báo", "parent": {"$ref": "form"}, "x": 12, "y": 712, "width": 366, "height": 116, "props": {"fill": "#FFF1DC", "cornerRadius": 16, "opacity": 0.96}}}
+{"command": "node.create", "params": {"type": "text", "parent": {"$ref": "notice"}, "x": 16, "y": 16, "text": "Lớp khai giảng ngày 12. Chạm để đánh dấu đã đọc.", "props": {"fontSize": 14, "fill": "#1B2430", "name": "Lớp khai giảng ngày 12. Chạm để đánh dấu đã đọc."}}}
+{"command": "proto.interaction.add", "params": {"id": {"$ref": "notice"}, "trigger": {"type": "onClick"}, "actions": [{"type": "setVariable", "variable": "notice_seen", "value": true}], "transition": {"type": "instant"}}}
+// Below the first screen: reached by scrolling.
+{"command": "node.create", "as": "terms", "params": {"type": "frame", "name": "Điều khoản", "parent": {"$ref": "form"}, "x": 24, "y": 920, "width": 342, "height": 52, "props": {"fill": "#E3F2F7", "cornerRadius": 12}}}
+{"command": "node.set", "params": {"id": {"$ref": "terms"}, "props": {"layout": "horizontal", "mainAlign": "center", "crossAlign": "center"}}}
+{"command": "node.create", "params": {"type": "text", "parent": {"$ref": "terms"}, "text": "Điều khoản", "props": {"fontSize": 16, "fill": "#1B2430", "name": "Nhãn"}}}
+{"command": "node.set", "params": {"id": {"$ref": "terms"}, "props": {"sizingH": "fixed", "sizingV": "fixed", "width": 342, "height": 52}}}
+{"command": "proto.interaction.add", "params": {"id": {"$ref": "terms"}, "trigger": {"type": "onClick"}, "actions": [{"type": "navigate", "dest": {"$ref": "next"}}], "transition": {"type": "instant"}}}
+{"command": "proto.flow.add", "params": {"start": {"$ref": "form"}, "name": "Đăng ký"}}
+{"command": "proto.endState.set", "params": {"id": {"$ref": "next"}, "reason": "The sheet ends here"}}
+{"command": "proto.scenario.add", "params": {"name": "Tiếp tục", "purpose": "Bấm Tiếp tục thì sang bước tiếp theo", "start": {"$ref": "form"}, "steps": [{"click": {"$ref": "go"}}], "expect": {"screen": {"$ref": "next"}}}}
+{"command": "proto.scenario.add", "params": {"name": "Không bị che", "purpose": "Đối chứng: không có gì che", "start": {"$ref": "form"}, "steps": [{"click": {"$ref": "back"}}], "expect": {"screen": {"$ref": "next"}}}}
+{"command": "proto.scenario.add", "params": {"name": "Che một phần", "purpose": "Nhãn che phần giữa, hai bên vẫn bấm được", "start": {"$ref": "form"}, "steps": [{"click": {"$ref": "schedule"}}], "expect": {"screen": {"$ref": "next"}}}}
+{"command": "proto.scenario.add", "params": {"name": "Lớp trang trí", "purpose": "Lớp tô màu không nhận cú bấm", "start": {"$ref": "form"}, "steps": [{"click": {"$ref": "morning"}}], "expect": {"screen": {"$ref": "next"}}}}
+{"command": "proto.scenario.add", "params": {"name": "Bị cắt", "purpose": "Nút nằm ngoài phần khung hiển thị", "start": {"$ref": "form"}, "steps": [{"click": {"$ref": "hidden"}}], "expect": {"screen": {"$ref": "next"}}}}
+{"command": "proto.scenario.add", "params": {"name": "Phải cuộn", "purpose": "Nút nằm dưới màn hình đầu tiên", "start": {"$ref": "form"}, "steps": [{"click": {"$ref": "terms"}}], "expect": {"screen": {"$ref": "next"}}}}
+{"command": "proto.scenario.add", "params": {"name": "Sau hộp thoại", "purpose": "Hộp thoại đang mở chặn nút phía sau là đúng chủ ý", "start": {"$ref": "form"}, "steps": [{"click": {"$ref": "change"}}, {"click": {"$ref": "back"}}], "expect": {"screen": {"$ref": "next"}}}}

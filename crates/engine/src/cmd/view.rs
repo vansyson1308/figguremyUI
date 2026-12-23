@@ -373,10 +373,10 @@ pub fn specs() -> Vec<CommandSpec> {
         spec!(
             "view.designContext",
             "Design context",
-            "{section?: brief|assumptions|decisions|flow|findings|alternatives, on? (false closes it)}  shows the file's design context in the app, for a person to read and edit: the brief, assumptions, decisions, scenarios and flow, findings, alternatives (design.get reads the same; a no-op headless)",
+            "{section?: brief|assumptions|decisions|flow|findings|alternatives|handover, on? (false closes it)}  shows the file's design context in the app, for a person to read and edit: the brief, assumptions, decisions, scenarios and flow, findings, alternatives, and what is known and was handed over (design.get reads the same; a no-op headless)",
             false,
             |s, p| {
-                const SECTIONS: [&str; 6] = ["brief", "assumptions", "decisions", "flow", "findings", "alternatives"];
+                const SECTIONS: [&str; 7] = ["brief", "assumptions", "decisions", "flow", "findings", "alternatives", "handover"];
                 let section = match p.get("section") {
                     None | Some(Value::Null) => None,
                     Some(Value::String(x)) if SECTIONS.contains(&x.as_str()) => Some(x.clone()),

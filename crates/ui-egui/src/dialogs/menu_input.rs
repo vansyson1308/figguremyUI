@@ -21,6 +21,7 @@ pub(super) fn menu_input_dialog(app: &mut FigApp, ctx: &Context) {
     let mut open = true;
     let mut action: Option<(&str, serde_json::Value)> = None;
     window(&title, ctx).open(&mut open).show(ctx, |ui| {
+        crate::a11y::dialog(ui);
         ui.set_width(320.0);
         match &mut input {
             MenuInput::Link(url) => {

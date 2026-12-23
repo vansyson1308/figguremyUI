@@ -57,6 +57,8 @@ pub(super) struct Edge {
     /// Where it leads when it has a target that works: the frame a navigate shows, the overlay
     /// opened, the variant changed to, the layer scrolled to.
     pub to: Option<NodeId>,
+    /// The address an "open link" goes to.
+    pub url: Option<String>,
     /// An "open overlay" whose overlay stays open on a click outside it.
     stays_on_outside_click: bool,
 }
@@ -203,7 +205,11 @@ fn edges_of(doc: &Document, root: NodeId) -> Vec<Edge> {
                 for a in walk(&it.actions).filter(|a| !matches!(a, Action::Conditional { .. })) {
                     let to = target(doc, a);
                     let stays_on_outside_click = matches!(a, Action::OpenOverlay { close_on_outside: false, .. });
-                    out.push(Edge { from: id, trigger: it.trigger.clone(), action: action_id(a), to, stays_on_outside_click });
+                    let url = match a {
+                        Action::OpenUrl { url, .. } => Some(figcraft_format::clip(url, 200).to_string()),
+                        _ => None,
+                    };
+                    out.push(Edge { from: id, trigger: it.trigger.clone(), action: action_id(a), to, url, stays_on_outside_click });
                     if let (Action::ChangeTo { .. }, Some(variant)) = (a, to)
                         && variants.len() < MAX_VARIANTS
                         && variants.insert(variant)

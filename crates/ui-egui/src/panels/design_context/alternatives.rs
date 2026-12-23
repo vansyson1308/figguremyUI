@@ -101,8 +101,9 @@ fn create_form(app: &mut FigApp, ui: &mut Ui, cx: &Cx, slot: &mut Option<Form>) 
     ui.add_space(4.0);
     // A set made earlier for this frame keeps its question and limits.
     let first = !cx.design.alternatives.iter().any(|v| v.source == source);
-    let [title, constraint, intent, question, constraints] = &mut f.text;
+    let [title, constraint, intent, question, constraints, changes] = &mut f.text;
     draft(ui, cx.id("alternative name"), tr("What to call it"), title, 1, focus);
+    draft(ui, cx.id("alternative changes"), tr("The one thing it changes (optional)"), changes, 2, false);
     draft(ui, cx.id("alternative constraint"), tr("The limit it is made under (“one thumb, no scrolling”)"), constraint, 2, false);
     draft(ui, cx.id("alternative intent"), tr("Who or what situation it serves best (optional)"), intent, 2, false);
     if first {
@@ -113,7 +114,7 @@ fn create_form(app: &mut FigApp, ui: &mut Ui, cx: &Cx, slot: &mut Option<Form>) 
         FormEnd::Open => {}
         FormEnd::Cancel => *slot = None,
         FormEnd::Submit => {
-            let mut params = json!({"source": source, "name": f.text(0), "constraint": f.text(1), "intent": f.text(2)});
+            let mut params = json!({"source": source, "name": f.text(0), "constraint": f.text(1), "intent": f.text(2), "changes": f.text(5)});
             if first && !f.text(3).trim().is_empty() {
                 params["question"] = json!(f.text(3));
             }
@@ -247,6 +248,32 @@ fn proposal(app: &mut FigApp, ui: &mut Ui, cx: &Cx, set: &AlternativeSet) {
     ui.add_space(8.0);
 }
 
+/// The longer side of the small picture beside an alternative (points).
+const PICTURE: f32 = 132.0;
+
+/// The small pictures drawn, by layer, each with the file it was drawn from.
+type Pictures = std::collections::BTreeMap<NodeId, (std::sync::Arc<figcraft_doc::Document>, Option<egui::TextureHandle>)>;
+
+/// A small picture of frame `node`, kept while its layers stay the same. Clicking it goes to the
+/// frame, as the link with its name does: that one is Tab's stop, so the picture isn't another.
+fn picture(app: &mut FigApp, ui: &mut Ui, cx: &Cx, node: NodeId, name: &str) {
+    let id = cx.id("alternative pictures");
+    let kept = ui.data(|d| d.get_temp::<Pictures>(id)).and_then(|p| p.get(&node).cloned());
+    let tex = match kept {
+        Some((doc, tex)) if std::sync::Arc::ptr_eq(&doc, &cx.doc) || crate::assets_panel::same_layers(&doc, &cx.doc, node) => tex,
+        _ => crate::assets_panel::thumbnail(ui.ctx(), &cx.doc, node, PICTURE * ui.ctx().pixels_per_point()),
+    };
+    ui.data_mut(|d| d.get_temp_mut_or_default::<Pictures>(id).insert(node, (cx.doc.clone(), tex.clone())));
+    let Some(tex) = tex else { return };
+    let size = tex.size_vec2() * (PICTURE / tex.size_vec2().max_elem().max(1.0)).min(1.0);
+    let t = Tokens::get(ui.ctx());
+    let shown = ui.add(egui::Image::new((tex.id(), size)).sense(egui::Sense::CLICK).alt_text(name));
+    ui.painter().rect_stroke(shown.rect, 0.0, egui::Stroke::new(1.0, t.border), egui::StrokeKind::Outside);
+    if shown.on_hover_text(tr("Show it on the canvas")).clicked() {
+        go_to(app, node);
+    }
+}
+
 fn member(app: &mut FigApp, ui: &mut Ui, cx: &Cx, set: &AlternativeSet, m: &Alternative, form: &mut Option<Form>) {
     flow_row(ui, |ui| {
         strong(ui, &m.name);
@@ -261,6 +288,8 @@ fn member(app: &mut FigApp, ui: &mut Ui, cx: &Cx, set: &AlternativeSet, m: &Alte
         quiet(ui, tr("Layer"));
         frame_link(app, ui, cx, m.node);
     });
+    picture(app, ui, cx, m.node, &m.name);
+    part(ui, tr("Changes"), &m.changes);
     part(ui, tr("Made under"), &m.constraint);
     part(ui, tr("Serves best"), &m.intent);
     part(ui, tr("Gives up"), &m.tradeoffs);
@@ -271,7 +300,8 @@ fn member(app: &mut FigApp, ui: &mut Ui, cx: &Cx, set: &AlternativeSet, m: &Alte
         }
         if button(ui, tr("Edit")) {
             let f = Form::new(FormKind::Member(set.id.clone(), m.node));
-            *form = Some(f.with_text(0, &m.name).with_text(1, &m.constraint).with_text(2, &m.intent).with_text(3, &m.tradeoffs));
+            *form =
+                Some(f.with_text(0, &m.name).with_text(1, &m.constraint).with_text(2, &m.intent).with_text(3, &m.tradeoffs).with_text(4, &m.changes));
         }
         if widgets::button(ui, tr("Forget"), false, true).on_hover_text(tr("The layers stay in the file")).clicked() {
             act(app, &set.id, "design.alternative.remove", json!({"set": set.id, "node": m.node}));
@@ -283,8 +313,9 @@ fn member_form(app: &mut FigApp, ui: &mut Ui, cx: &Cx, slot: &mut Option<Form>) 
     let Some(f) = slot.as_mut() else { return };
     let FormKind::Member(set, node) = f.kind.clone() else { return };
     let focus = std::mem::take(&mut f.focus);
-    let [name, constraint, intent, tradeoffs, ..] = &mut f.text;
+    let [name, constraint, intent, tradeoffs, changes, _] = &mut f.text;
     draft(ui, cx.id(("member", node, "name")), tr("What to call it"), name, 1, focus);
+    draft(ui, cx.id(("member", node, "changes")), tr("The one thing it changes (optional)"), changes, 2, false);
     draft(ui, cx.id(("member", node, "constraint")), tr("The limit it is made under (“one thumb, no scrolling”)"), constraint, 2, false);
     draft(ui, cx.id(("member", node, "intent")), tr("Who or what situation it serves best (optional)"), intent, 2, false);
     draft(ui, cx.id(("member", node, "tradeoffs")), tr("What it gives up (optional)"), tradeoffs, 2, false);
@@ -292,7 +323,7 @@ fn member_form(app: &mut FigApp, ui: &mut Ui, cx: &Cx, slot: &mut Option<Form>) 
         FormEnd::Open => {}
         FormEnd::Cancel => *slot = None,
         FormEnd::Submit => {
-            let params = json!({"set": set, "node": node, "name": f.text(0), "constraint": f.text(1), "intent": f.text(2), "tradeoffs": f.text(3)});
+            let params = json!({"set": set, "node": node, "name": f.text(0), "constraint": f.text(1), "intent": f.text(2), "tradeoffs": f.text(3), "changes": f.text(4)});
             submit(app, slot, "design.alternative.update", params);
         }
     }
@@ -331,6 +362,22 @@ fn choose_form(app: &mut FigApp, ui: &mut Ui, cx: &Cx, set: &AlternativeSet, slo
             let params = json!({"set": id, "node": node, "rationale": f.text(0)});
             submit(app, slot, "design.alternative.choose", params);
         }
+    }
+}
+
+/// What an alternative kept of the original and which of its texts are gone, from `againstSource`.
+fn kept(ui: &mut Ui, name: &str, against: &Value) {
+    if !against.is_object() {
+        return;
+    }
+    let same: Vec<&str> =
+        ASPECTS.iter().filter(|(key, _)| against["same"].as_array().is_some_and(|l| l.iter().any(|x| x == key))).map(|(_, l)| tr(l)).collect();
+    if !same.is_empty() {
+        part(ui, &trf("{name} keeps the same", &[("name", &name)]), &same.join(", "));
+    }
+    let gone: Vec<&str> = against["textsDropped"].as_array().into_iter().flatten().filter_map(Value::as_str).take(6).collect();
+    if !gone.is_empty() {
+        part(ui, &trf("{name} leaves out", &[("name", &name)]), &gone.join(" · "));
     }
 }
 
@@ -395,6 +442,9 @@ fn comparison(ui: &mut Ui, cx: &Cx, result: &Value, stale: bool) {
         },
     );
     ui.add_space(6.0);
+    for m in members {
+        kept(ui, &name(m), &m["againstSource"]);
+    }
     for m in members {
         let texts: Vec<&str> = m["readingOrder"].as_array().into_iter().flatten().filter_map(Value::as_str).take(6).collect();
         if !texts.is_empty() {

@@ -425,6 +425,10 @@ fn key_event(app: &mut FigApp, key: Key, physical: Option<Key>, m: Modifiers, re
     if key == Key::Escape && crate::proto_panel::close_editor(ctx) {
         return true;
     }
+    // A layer being chosen on the canvas for a scenario: Escape ends that and nothing else.
+    if key == Key::Escape && crate::panels::design_context::steps::cancel(app) {
+        return true;
+    }
     if key == Key::Escape && crate::selection_spacing::cancel(app, ctx) {
         return true;
     }

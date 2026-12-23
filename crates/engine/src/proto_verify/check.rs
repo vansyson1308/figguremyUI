@@ -65,6 +65,9 @@ fn edge_json(doc: &Document, e: &Edge) -> Value {
             o.insert("to".into(), json!(to));
             o.insert("toName".into(), json!(name(to)));
         }
+        if let Some(url) = &e.url {
+            o.insert("url".into(), json!(url));
+        }
     }
     v
 }
@@ -74,6 +77,9 @@ fn found_json(f: &Found) -> Value {
         json!({"rule": f.rule, "severity": f.severity, "nodes": f.nodes, "message": f.message, "evidence": f.evidence, "suggestion": f.suggestion});
     if let (Some(o), false) = (v.as_object_mut(), f.subject.is_empty()) {
         o.insert("subject".into(), json!(f.subject));
+    }
+    if let (Some(o), Some(reason)) = (v.as_object_mut(), crate::check::reason(f.rule, &f.evidence)) {
+        o.insert("reason".into(), json!(reason));
     }
     v
 }
@@ -87,7 +93,12 @@ pub(super) fn check(s: &mut Session, p: &Value) -> Result<Value> {
         Some(id) => return Err(bad(cmd, format!("`page`: no layer {id}"))),
         None => s.page()?,
     };
-    let facts = Facts::new(doc);
+    Ok(page_facts(&Facts::new(doc), page))
+}
+
+/// What `proto.check` says of `page`.
+pub(crate) fn page_facts(facts: &Facts<'_>, page: NodeId) -> Value {
+    let doc = facts.doc;
     let page_facts = facts.flow(page);
     let g = &page_facts.graph;
     let mut problems = page_facts.flow.clone();
@@ -117,8 +128,8 @@ pub(super) fn check(s: &mut Session, p: &Value) -> Result<Value> {
         })
         .collect();
     let ok = !problems.iter().any(|f| matches!(f.severity, Severity::Blocker | Severity::Major));
-    let declared = states::on_page(&facts, page);
-    Ok(json!({
+    let declared = states::on_page(facts, page);
+    json!({
         "page": page,
         "prototyped": g.prototyped,
         "starts": starts,
@@ -126,7 +137,7 @@ pub(super) fn check(s: &mut Session, p: &Value) -> Result<Value> {
         "states": declared,
         "problems": problems.iter().map(found_json).collect::<Vec<_>>(),
         "ok": ok,
-    }))
+    })
 }
 
 /// Where a finding with subject `subject` would be reported again.
@@ -244,6 +255,12 @@ pub(super) fn rules() -> Vec<Rule> {
             id: scenario::FAILS,
             about: "Major: a stored scenario that doesn't pass when it is run headless: a step can't run, a gesture or key sets nothing off, or an expectation doesn't hold. The evidence is the first failing step. One finding per scenario, whichever step fails.",
             run: |f, scope| scoped(f, scope, scenario::FAILS, Kind::Scenario),
+            unsettled: None,
+        },
+        Rule {
+            id: scenario::BLOCKED,
+            about: "Major: a layer a stored scenario uses with the pointer that a pointer can't reach in the state the scenario is in, although the step works when it is sent to the layer: another layer that reacts to the same gesture lies over all of it, or it lies outside the screen (the page's prototype device, else the frame) or a clipping frame and nothing scrolls it in. Worked out from the layout by the player's hit-testing rules (proto.hitTest), at every part of the layer and after scrolling to it. A layer that only paints over it lets the pointer through and isn't reported, nor is one partly covered, one covered by something that does the same, or one whose cover doesn't scroll with it. One finding per layer and what is in the way.",
+            run: |f, scope| scoped(f, scope, scenario::BLOCKED, Kind::Scenario),
             unsettled: None,
         },
         Rule {

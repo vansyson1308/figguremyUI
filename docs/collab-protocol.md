@@ -114,6 +114,35 @@ fit Figgure My UI's architecture:
   to the same thread at the same moment still resolve last-writer-wins on the whole entry (mode ids
   no longer collide, so nothing is mixed up; one of the two additions is lost).
 
+### Two people in the design context
+
+*Built* (`crates/collab/src/design.rs`, `figcraft_doc::design::merge`).
+
+- **On the wire nothing changed**: an edit still sends the whole context as `SetDoc Design`. The
+  server applies the batch as it came, works out what it changed since the context its author was
+  looking at (`base_seq`), and puts that on what the others wrote since. When the outcome isn't what
+  the author sent, the server follows with a batch of its own (author `0`, which no client has)
+  that sets the outcome for everyone.
+- **What is kept**: entries both sides added; edits to different entries; edits to different fields
+  of one entry. The same field changed on both sides: the change that arrives last wins. An entry
+  one side edited and the other removed stays.
+- **Authority doesn't slip in**: an entry's status and who accepted it go together, and an
+  acceptance doesn't cover words that somebody else changed at the same moment: that entry is a
+  proposal again until a person has read it as it is now.
+- **Ids** made in a live session carry the maker's client number (`A3.2` is assumption 3, made by
+  client 2; outside a session it is `A3`), so two people adding at once don't make the same id.
+  When two entries come with one id all the same (from a peer of an earlier version), the arriving
+  one gets another, and what refers to it follows.
+- **Earlier versions**: a peer that knows nothing of this takes the server's batch for one more edit
+  and ends with the same context as everyone else. When the *server* (or the app that hosts the
+  session) is the earlier version, nothing is merged: the last edit replaces the context whole, as
+  it did before. Hosting from the newer app is what helps.
+- **When the server can't tell** what the author was looking at (it was restarted and that part of
+  its log is gone), it removes nothing: entries only one side has are kept, which can bring back one
+  that was just deleted.
+- **Limits**: a merge that would pass the file's limits on the context is refused as a whole, and
+  the author's edit with it. Offline edits are merged when they are sent, by the same rules.
+
 ## The document as objects and properties
 
 *Built* (`figcraft_collab::{Change, Prop, DocProp, Entry, Replica}`).
@@ -167,6 +196,8 @@ As built:
   (`Entry::Ballot(voter)`, one per voter, so people voting at once write different entries). The timer travels as its end time (or, paused, the time left),
   never as ticks: each client counts down on its own clock. The page order is the pages'
   positions.
+- **The design context** (brief, assumptions, decisions, scenarios, findings, alternatives) travels as
+  one value, `DocProp::Design`, but isn't last-writer-wins: the server merges it (below).
 - **Next**: this file's published library (it embeds a snapshot document; it moves with an asset
   channel, together with images, which then stop travelling inside batches); the version history
   (kept beside the document, not in it) on the standalone server; finer entries for modes,
@@ -371,6 +402,8 @@ never enter your undo history.
 
 Decisions, as built:
 
+- **The design context's undo** takes back what the step changed in it and keeps what others wrote
+  there since, field by field: the step isn't lost because somebody else edited another entry.
 - **A step per batch.** Every undoable batch of the user (one command, one gesture, one
   `command.batch` / `Session::grouped` group) becomes a step: per target (a node property, a
   document-level property or entry) the value before and after, plus the nodes it created and

@@ -459,6 +459,7 @@ fn unsaved_question(ctx: &Context, names: &[String]) -> Option<CloseAnswer> {
     let mut open = true;
     let mut answer = None;
     crate::dialogs::window(tr("Unsaved changes"), ctx).order(egui::Order::Foreground).open(&mut open).show(ctx, |ui| {
+        crate::a11y::dialog(ui);
         ui.set_width(340.0);
         crate::widgets::label(ui, &trf("Unsaved changes in {names}. Save them before closing?", &[("names", &names.join(", "))]), t.text);
         ui.add_space(12.0);

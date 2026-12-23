@@ -11,16 +11,18 @@ use serde_json::{Value, json};
 
 use super::flow::{Graph, page_subject};
 use super::parse;
-use super::run::{Run, run, run_watched, steps_json};
+use super::run::{Play, Run, run, run_watched, steps_json};
 use crate::check::Found;
 use crate::design::{actor, agent, author_name};
 use crate::params::{get, req_id, req_string};
+use crate::proto_hit::{Detail, Look, Reason, Verdict};
 use crate::proto_sim::label;
 use crate::{Result, Session, bad};
 
 pub(super) const FAILS: &str = "scenario.fails";
 pub(super) const NONE: &str = "scenario.none";
 pub(super) const UNVISITED: &str = "scenario.unvisited";
+pub(super) const BLOCKED: &str = "scenario.blocked";
 
 /// The longest evidence one failing scenario gives (characters).
 const MAX_EVIDENCE: usize = 600;
@@ -37,7 +39,7 @@ fn name(cmd: &str, p: &Value) -> Result<Option<String>> {
     }
 }
 
-fn find<'a>(cmd: &str, doc: &'a Document, id: &str) -> Result<&'a Scenario> {
+pub(super) fn find<'a>(cmd: &str, doc: &'a Document, id: &str) -> Result<&'a Scenario> {
     let known = || doc.design.scenarios.iter().map(|s| s.id.as_str()).collect::<Vec<_>>().join(", ");
     doc.design.scenarios.iter().find(|s| s.id == id).ok_or_else(|| {
         let id = figcraft_format::clip(id, 40);
@@ -54,7 +56,7 @@ fn find<'a>(cmd: &str, doc: &'a Document, id: &str) -> Result<&'a Scenario> {
 
 /// Refuse an AI agent a change to a scenario somebody else wrote: a scenario is what its author
 /// says the prototype must do, and editing or removing it would make its failure go away.
-fn own(cmd: &str, me: Option<&str>, sc: &Scenario, doing: &str) -> Result<()> {
+pub(super) fn own(cmd: &str, me: Option<&str>, sc: &Scenario, doing: &str) -> Result<()> {
     match me {
         Some(me) if sc.author != me => Err(bad(
             cmd,
@@ -80,12 +82,13 @@ pub(super) fn add(s: &mut Session, p: &Value) -> Result<Value> {
         expect: get(p, "expect").map(|v| parse::expect(cmd, v, "expect")).transpose()?.unwrap_or_default(),
     };
     let doc = s.doc()?;
-    parse::validate(cmd, doc, &scenario)?;
+    parse::validate(cmd, doc, &scenario, None)?;
     if doc.design.scenarios.len() >= MAX_ENTRIES {
         return Err(bad(cmd, format!("the file holds {MAX_ENTRIES} scenarios already, the most it keeps")));
     }
+    let peer = s.doc()?.client_id();
     let design = Arc::make_mut(&mut s.doc_mut()?.design);
-    scenario.id = design.next_id("S");
+    scenario.id = design.next_id("S", peer);
     let id = scenario.id.clone();
     design.scenarios.push(scenario);
     Ok(json!({"id": id}))
@@ -112,7 +115,7 @@ pub(super) fn set(s: &mut Session, p: &Value) -> Result<Value> {
     if let Some(v) = get(p, "expect") {
         scenario.expect = parse::expect(cmd, v, "expect")?;
     }
-    parse::validate(cmd, s.doc()?, &scenario)?;
+    parse::validate(cmd, s.doc()?, &scenario, Some(&before))?;
     // Nothing to change is no edit (and no undo step).
     if scenario != before
         && let Some(slot) = Arc::make_mut(&mut s.doc_mut()?.design).scenarios.iter_mut().find(|x| x.id == id)
@@ -131,11 +134,25 @@ pub(super) fn remove(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 pub(super) fn list(s: &mut Session, _: &Value) -> Result<Value> {
-    Ok(json!({"scenarios": s.doc()?.design.scenarios}))
+    let doc = s.doc()?;
+    let scenarios: Vec<Value> = doc
+        .design
+        .scenarios
+        .iter()
+        .map(|sc| {
+            let mut v = json!(sc);
+            let gone = super::steps::missing_json(doc, sc);
+            if let (Some(o), false) = (v.as_object_mut(), gone.is_empty()) {
+                o.insert("missing".into(), json!(gone));
+            }
+            v
+        })
+        .collect();
+    Ok(json!({"scenarios": scenarios}))
 }
 
-fn play(doc: &Document, s: &Scenario) -> Run {
-    run(doc, s.start, &s.steps, &s.expect, true)
+fn play(doc: &Document, s: &Scenario, how: Play<'_>) -> Run {
+    run(doc, s.start, &s.steps, &s.expect, how)
 }
 
 /// One stored scenario as it ran: where it went and how far.
@@ -155,7 +172,7 @@ pub(crate) fn walks(doc: &Document) -> Vec<Walk> {
         .scenarios
         .iter()
         .map(|sc| {
-            let r = play(doc, sc);
+            let r = play(doc, sc, Play::PLAIN);
             Walk {
                 id: sc.id.clone(),
                 name: sc.name.clone(),
@@ -168,6 +185,37 @@ pub(crate) fn walks(doc: &Document) -> Vec<Walk> {
         .collect()
 }
 
+/// What a run of one scenario gave, for a record of it.
+pub(crate) struct Played {
+    pub passed: bool,
+    /// What went wrong, else how far it went and what a pointer reaches on the way.
+    pub says: String,
+    /// The screens and overlays it showed, each once.
+    pub shown: Vec<NodeId>,
+}
+
+/// Scenario `sc` run headless as `proto.scenario.run` runs it, each step looked at as a pointer
+/// would make it.
+pub(crate) fn played(doc: &Document, sc: &Scenario) -> Played {
+    let look = Look::default();
+    let r = play(doc, sc, Play { look: Some((&look, Detail::Quick)), ..Play::PLAIN });
+    let mut shown = Vec::new();
+    for id in r.shown(sc.start) {
+        if doc.contains(id) && !shown.contains(&id) {
+            shown.push(id);
+        }
+    }
+    let blocked = super::hit::totals([&r])["contradicted"].as_u64().unwrap_or(0);
+    let mut says = match r.passed {
+        true => format!("{} steps, {} screens", r.steps.len(), r.screens(sc.start).len()),
+        false => figcraft_format::clip(&r.first_failures().join("; "), 1000),
+    };
+    if blocked > 0 {
+        says.push_str(&format!("; {blocked} of its steps can't be made with a pointer: something is in the way"));
+    }
+    Played { passed: r.passed, says, shown }
+}
+
 pub(super) fn run_stored(s: &mut Session, p: &Value) -> Result<Value> {
     let cmd = "proto.scenario.run";
     let doc = s.doc()?;
@@ -175,18 +223,21 @@ pub(super) fn run_stored(s: &mut Session, p: &Value) -> Result<Value> {
         Some(_) => vec![find(cmd, doc, &req_string(cmd, p, "id")?)?],
         None => doc.design.scenarios.iter().collect(),
     };
+    let look = super::hit::option(cmd, p)?;
+    let how = Play { stop_on_failure: true, look: look.as_ref().map(|l| (l, Detail::Full)), ..Play::PLAIN };
+    let runs: Vec<Run> = chosen.iter().map(|sc| play(doc, sc, how)).collect();
     let mut failed = 0;
     let results: Vec<Value> = chosen
         .iter()
-        .map(|sc| {
-            let r = play(doc, sc);
+        .zip(&runs)
+        .map(|(sc, r)| {
             failed += usize::from(!r.passed);
             let mut v = json!({
                 "id": sc.id,
                 "name": sc.name,
                 "passed": r.passed,
                 "failures": r.first_failures(),
-                "steps": steps_json(&sc.steps, &r),
+                "steps": steps_json(&sc.steps, r),
                 "stepsTaken": r.steps.len(),
                 "screens": r.screens(sc.start),
                 "screenCount": r.screens(sc.start).len(),
@@ -194,10 +245,13 @@ pub(super) fn run_stored(s: &mut Session, p: &Value) -> Result<Value> {
             if let (Some(o), Some(i)) = (v.as_object_mut(), r.failed_step) {
                 o.insert("failedStep".into(), json!(i));
             }
+            if let (Some(o), Some(_)) = (v.as_object_mut(), &look) {
+                o.insert("hitTest".into(), super::hit::totals([r]));
+            }
             v
         })
         .collect();
-    Ok(json!({
+    let mut out = json!({
         "passed": failed == 0,
         "simulated": true,
         "notModelled": super::run::NOT_MODELLED,
@@ -205,7 +259,11 @@ pub(super) fn run_stored(s: &mut Session, p: &Value) -> Result<Value> {
         "total": results.len(),
         "failed": failed,
         "results": results,
-    }))
+    });
+    if let (Some(o), Some(_)) = (out.as_object_mut(), &look) {
+        o.insert("hitTest".into(), super::hit::totals(&runs));
+    }
+    Ok(out)
 }
 
 /// What a step does, in a few words.
@@ -220,7 +278,7 @@ fn describe(doc: &Document, a: &StepAction) -> String {
 }
 
 /// Why scenario `sc` doesn't pass, as one finding.
-fn failure(doc: &Document, sc: &Scenario, r: &Run) -> Found {
+pub(super) fn failure(doc: &Document, sc: &Scenario, r: &Run) -> Found {
     let step = r.failed_step.and_then(|i| Some((i, sc.steps.get(i)?)));
     let (place, layer) = match step {
         Some((i, step)) => (format!("steps[{i}] ({})", describe(doc, &step.action)), step.action.node()),
@@ -245,6 +303,56 @@ fn failure(doc: &Document, sc: &Scenario, r: &Run) -> Found {
     }
 }
 
+/// The steps of the stored scenarios that pass on their layer while a pointer over it doesn't
+/// reach it, gathered by the layer and what is in the way: one covered button is one finding
+/// however many scenarios press it.
+#[derive(Default)]
+struct Blocked(BTreeMap<(NodeId, Option<NodeId>), Vec<BlockedStep>>);
+
+struct BlockedStep {
+    scenario: String,
+    index: usize,
+    why: String,
+}
+
+impl Blocked {
+    fn add(&mut self, sc: &Scenario, r: &Run) {
+        for (i, step) in r.steps.iter().enumerate() {
+            // A step that fails is `scenario.fails`' to report; one behind a dialog fails.
+            let (Some(hit), true) = (&step.hit, step.outcome.fired) else { continue };
+            let Some(target) = hit.target.as_ref().filter(|_| hit.verdict == Verdict::Contradicted && hit.reason != Reason::UnderOverlay) else {
+                continue;
+            };
+            let by = hit.blockers.first().map(|b| b.layer.id);
+            self.0.entry((target.id, by)).or_default().push(BlockedStep { scenario: sc.id.clone(), index: i, why: hit.message.clone() });
+        }
+    }
+
+    fn found(self, doc: &Document) -> Vec<Found> {
+        self.0
+            .into_iter()
+            .filter_map(|((target, by), steps)| {
+                let BlockedStep { scenario: first, index: i, why } = steps.first()?;
+                let more = if steps.len() > 1 { format!(" ({} scenario steps in all)", steps.len()) } else { String::new() };
+                Some(Found {
+                    rule: BLOCKED,
+                    severity: Severity::Major,
+                    nodes: std::iter::once(target).chain(by).collect(),
+                    subject: String::new(),
+                    message: match by {
+                        Some(by) => format!("a pointer over {} doesn't reach it: {} takes the input", label(doc, target), label(doc, by)),
+                        None => format!("a pointer can't reach {}: it isn't on the part of the screen that shows", label(doc, target)),
+                    },
+                    evidence: figcraft_format::clip(&format!("scenario {first} steps[{i}]: {why}{more}"), MAX_EVIDENCE),
+                    suggestion: format!(
+                        "Move or remove what is in the way, or bring the layer onto the screen; if it is meant to be blocked there, change the scenario. proto.hitTest {{target: {target}}} shows how much of it is reached (with `steps` for the state it is in)."
+                    ),
+                })
+            })
+            .collect()
+    }
+}
+
 /// What running the stored scenarios of one page gave.
 pub(crate) struct ScenarioFacts {
     /// What the `scenario.*` rules find.
@@ -263,9 +371,12 @@ pub(super) fn findings(doc: &Document, g: &Graph) -> ScenarioFacts {
     let mut out = Vec::new();
     let mut shown = BTreeSet::new();
     let mut covered: BTreeMap<usize, Vec<String>> = BTreeMap::new();
+    let mut blocked = Blocked::default();
+    let look = Look::default();
+    let how = Play { look: Some((&look, Detail::Quick)), ..Play::PLAIN };
     for sc in here.iter().copied().chain(orphans) {
         let mut seen = BTreeSet::new();
-        let r = run_watched(doc, sc.start, &sc.steps, &sc.expect, true, &mut |sim| super::states::showing(doc, sim, &mut seen));
+        let r = run_watched(doc, sc.start, &sc.steps, &sc.expect, how, &mut |sim| super::states::showing(doc, sim, &mut seen));
         for i in seen {
             covered.entry(i).or_default().push(sc.id.clone());
         }
@@ -273,7 +384,9 @@ pub(super) fn findings(doc: &Document, g: &Graph) -> ScenarioFacts {
         if !r.passed {
             out.push(failure(doc, sc, &r));
         }
+        blocked.add(sc, &r);
     }
+    out.extend(blocked.found(doc));
     let out = scenario_found(doc, g, &here, &shown, out);
     ScenarioFacts { found: out, covered }
 }

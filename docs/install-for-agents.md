@@ -135,8 +135,8 @@ setup lines with the real path of the binary. Its checks here (the clone's folde
 Checks
   ok    binary                   /path/to/figguremyUI/target/release/figguremyui-cli
   ok    mcp.initialize           serverInfo.name "figguremyui", protocol 2025-06-18
-  ok    mcp.tools                26 tools
-  ok    mcp.capabilities         headless backend, 696 commands, flow check and scenarios
+  ok    mcp.tools                29 tools
+  ok    mcp.capabilities         headless backend, 708 commands, flow check and scenarios
   ok    mcp.document             built a two-screen prototype with batch (in memory, not saved)
   ok    mcp.screenshot           rendered a 240×160 PNG
   ok    mcp.check_prototype      2 screens, no blocker or major problem

@@ -289,6 +289,7 @@ fn manage_window(app: &mut FigApp, ctx: &Context) {
     let mut asked = None;
     let mut tab = app.ui.plugins_manage.tab;
     window(tr("Plugins"), ctx).id(Id::unique("Plugins")).open(&mut open).show(ctx, |ui| {
+        crate::a11y::dialog(ui);
         ui.set_width(MANAGE_W);
         tab_strip(ui, &t, &PluginsTab::ALL, PluginsTab::label, &mut tab);
         ui.add_space(12.0);
@@ -430,6 +431,7 @@ fn browse_tab(app: &mut FigApp, ui: &mut Ui, t: &Tokens) -> Option<Manage> {
                 });
             });
         }
+        crate::a11y::scroll_dialog(ui);
     });
     asked
 }
@@ -471,6 +473,7 @@ fn confirm_window(app: &mut FigApp, ctx: &Context, t: &Tokens) {
     let title = if update { tr("Update plugin") } else { tr("Install plugin") };
     let (mut open, mut install, mut cancel) = (true, false, false);
     window(title, ctx).id(Id::unique("plugin_install_confirm")).open(&mut open).show(ctx, |ui| {
+        crate::a11y::dialog(ui);
         ui.set_width(340.0);
         ui.label(RichText::new(format!("{} {}", e.name, e.version)).font(semibold(13.0)).color(t.text));
         widgets::label(ui, &trf("From {server}", &[("server", &server)]), t.text_secondary);
@@ -579,6 +582,7 @@ fn form_window(app: &mut FigApp, ctx: &Context) {
     let label = command.label.trim_end_matches(['…', '.']).trim();
     let title = if label.contains(name.as_str()) { label.to_string() } else { format!("{name}: {label}") };
     window(&title, ctx).id(Id::unique("plugin_form")).open(&mut open).show(ctx, |ui| {
+        crate::a11y::dialog(ui);
         ui.set_width(320.0);
         for used in controls(ui, &format!("{}/{}", form.id, form.command), &command.params, &form.values, &t) {
             match used {

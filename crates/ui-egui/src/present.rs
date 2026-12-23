@@ -26,10 +26,9 @@ use std::sync::Arc;
 use egui::{Align2, Color32, CornerRadius, Id, Pos2, Rect, Sense, Stroke, StrokeKind, Ui, Vec2, pos2, vec2};
 use figcraft_color::{Color, Paint, PaintKind};
 use figcraft_doc::proto::{
-    Action, Device, DeviceColor, Direction, Easing, KeyMods, Overflow, OverlayAnchor, OverlayPosition, PrototypeSettings, ScrollPosition, Transition,
-    Trigger,
+    Action, Device, DeviceColor, Direction, Easing, KeyMods, Overflow, OverlayAnchor, OverlayPosition, PrototypeSettings, Transition, Trigger,
 };
-use figcraft_doc::{Document, HConstraint, Node, NodeId, NodeKind, VConstraint};
+use figcraft_doc::{Document, Node, NodeId, NodeKind};
 use figcraft_geom::{Affine, Point};
 use serde_json::{Value, json};
 
@@ -60,7 +59,9 @@ use layout::{FULL, layout};
 #[cfg(test)]
 use navigate::next_delay;
 pub use scroll::{apply_scroll, fit_viewport, fling_axis, page_settings, raise_fixed, rubber_band, scroll_range, scroll_range_in, viewport};
-pub use transition::{FramePlacement, direction_vec, lerp_transform, match_layers, name_path, overlay_rect, smart_interpolate, transition_frames};
+pub use transition::{
+    FramePlacement, anchored_overlay_rect, direction_vec, lerp_transform, match_layers, name_path, overlay_rect, smart_interpolate, transition_frames,
+};
 
 /// A mouse trigger waiting out its delay: interaction `k` of `node`, hit at `rect` while `root`
 /// (the screen or the top overlay) showed; due at `due` on the player's clock.
@@ -348,6 +349,8 @@ pub struct Presenter {
     pads_held: u32,
     /// Clicks on widgets' clickable parts (widget, target), for [`Presenter::click_widgets`].
     widget_clicks: Vec<(NodeId, String)>,
+    /// Reduced motion: every animation is over as it starts ([`Presenter::reduce_motion`]).
+    still: bool,
 }
 
 impl Presenter {
@@ -405,7 +408,31 @@ impl Presenter {
             uses_pads: false,
             pads_held: 0,
             widget_clicks: Vec::new(),
+            still: false,
         }
+    }
+
+    /// Whether the person asks for reduced motion (the preference, or their system): then screens
+    /// change, overlays open and close and a "scroll to" arrives without an animation, and what
+    /// was still playing is over. What the prototype does stays the same, and so does the file,
+    /// which keeps the animations it was designed with.
+    pub fn reduce_motion(&mut self, on: bool) {
+        if on && !self.still {
+            self.anim = None;
+            self.closing.clear();
+            for o in &mut self.overlays {
+                o.dur = 0.0;
+            }
+            if let Some(sa) = self.scroll_anim.as_mut() {
+                sa.dur = 0.0;
+            }
+        }
+        self.still = on;
+    }
+
+    /// How long an animation of `dur` seconds plays for this viewer.
+    fn lasts(&self, dur: f64) -> f64 {
+        if self.still { 0.0 } else { dur }
     }
 
     /// Stop scrolling motion (a fling, the wheel's coast, a drag).
@@ -442,23 +469,6 @@ impl Presenter {
     }
 }
 
-/// If no layer on the screen opened the overlay, the screen places it.
-pub fn anchored_overlay_rect(
-    pos: OverlayPosition,
-    anchor_to: OverlayAnchor,
-    base: Rect,
-    size: Vec2,
-    anchor: Option<Rect>,
-    offset: Option<Vec2>,
-) -> Rect {
-    let on_trigger =
-        anchor.and_then(|a| anchor_to.offset(pos, [f64::from(a.width()), f64::from(a.height())], [f64::from(size.x), f64::from(size.y)]));
-    match on_trigger {
-        Some([x, y]) => overlay_rect(OverlayPosition::Manual, base, size, anchor, Some(vec2(x as f32, y as f32))),
-        None => overlay_rect(pos, base, size, anchor, offset),
-    }
-}
-
 #[cfg(test)]
 mod variables_tests;
 
@@ -482,3 +492,9 @@ mod press_click_tests;
 
 #[cfg(test)]
 mod sim_parity_tests;
+
+#[cfg(test)]
+mod walk_parity_tests;
+
+#[cfg(test)]
+mod hit_parity_tests;

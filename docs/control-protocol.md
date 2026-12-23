@@ -163,7 +163,7 @@ reload from disk, a change from a live session; not reading, selecting or saving
 `ifRevision` in its `params`: the command runs only when the document it acts on is at that
 revision, and is otherwise refused without changing anything, with an error that says the expected
 and the actual revision and lists the changes made in between with their authors (`errorDetail`:
-`{"code": "conflict", "expected", "actual", "since": [{revision, label, author}], "document"}`).
+`{"code": "conflict", "expected", "actual", "since": [{revision, label, author}], "layers": [{id, name, change, fields, by}], "document"}`).
 The steps of a `command.batch` are checked against the revision the batch started from.
 `ui.pointer`, `ui.key` and `ui.type` take `ifRevision` too, beside their other params (not in a
 `params` object): the gesture, key or text is refused before it does anything (nothing moves,
@@ -301,7 +301,8 @@ far the view is panned (`pan`, `panRange`), whether a scroll is still coasting (
 active screen's `hotspots` (`[{id, rect: [x0, y0, x1, y1]}]` in window points, bottom-most first),
 whether a click where nothing reacts flashes them (`hotspotHints`) and they are flashing now
 (`hotspotFlash`), and whether the Inspect panel shows (`inspect`) with the layer it shows
-(`inspected`), whether its bars are hidden (`hideUi`), and the link an Open link notice waits to open (`linkNotice`, else `null`) (`null`
+(`inspected`), whether its bars are hidden (`hideUi`), the link an Open link notice waits to open (`linkNotice`, else `null`), and whether it plays without
+animations because reduced motion is on (`reducedMotion`) (`null`
 when nothing plays). `presentOptions` holds the options the next presentation
 starts with (`scale`, `deviceFrame`, `comments`, `hotspotHints`, `inspect`, `hideUi`).
 `designContext` is the Design context panel as the person sees it (the left sidebar, opened from
@@ -311,14 +312,17 @@ the rail, View ▸ Panels ▸ Design context or `view.designContext {section?, o
 (`assumptions`, `decisions`, `proposedDecisions`, `scenarios`, `endStates`, `findings`,
 `openFindings`, `alternatives`), the `form` open in it (`assumption`, `decision`, `finding`,
 `findingAction`, `alternative`, `alternativeMember`, `alternativeSet`, `choose`, `state` (declaring
-or editing a state of a screen), `required` (an element the brief requires), else `null`), what
+or editing a state of a screen), `required` (an element the brief requires), `scenario`,
+`step` (one step of a scenario, or what holds at its end), else `null`), whether the next click on
+the canvas chooses a layer for it (`picking`), what
 the engine last `refused` there (`{about, message}`: the entry or form and the engine's error as
 shown, else `null`), the entry a followed link points out (`highlight`), what refers to the
 selected layer (`selected`: `{node, refs}` with `design.forNode`'s answer), and the results it
 shows, each with `stale: true` once the file has changed since: `scenarioRun` (`{passed, total,
 failed, results: [{id, passed, failedStep, failures}]}`), `flowCheck` (`{problems: [{rule,
 severity, nodes, message}], screens}`), `checks` (`{findings: [{rule, severity, nodes, message}],
-summary, skipped: [rule ids], stage}`), `recorded` (what `design.check.record` last answered) and
+summary, skipped: [rule ids], stage}`), `sizes` (what **Other screen sizes** last tried: `{widths, frames, problems, picture}`),
+`recorded` (what `design.check.record` last answered) and
 `compare` (`{set, members, warnings}`); each is `null` until it has been run in the panel;
 `states` (`{declared, proposed, summary}`: how many states the screens are declared to have, how
 many an agent proposed, and `proto.state.list`'s summary as the panel last read it) and `required`

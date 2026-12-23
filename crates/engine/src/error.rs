@@ -43,6 +43,9 @@ pub enum EngineError {
     /// the user) is in the middle of a gesture or text edit on it: refused, nothing changed.
     #[error("{}", busy_text(.cmd, .by.as_deref()))]
     Busy { cmd: String, by: Option<String> },
+    /// An AI agent's change to a layer somebody locked, or to something inside one: refused.
+    #[error("{}", locked_text(.cmd, *.node, .name))]
+    Locked { cmd: String, node: NodeId, name: String },
     /// Step `step` of a batch, which runs `command`, failed with `error`.
     #[error("step {step} ({command}): {error}")]
     Step { step: usize, command: String, error: Box<EngineError> },
@@ -66,11 +69,14 @@ pub struct Conflict {
     pub actual: u64,
     /// The changes after `expected`, oldest first.
     pub since: Vec<crate::Change>,
+    /// The layers those changes left different (the first of them), and whether there are more.
+    pub layers: Vec<crate::changes::Changed>,
+    pub more_layers: bool,
 }
 
 impl std::fmt::Display for Conflict {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let Conflict { cmd, document: (_, name), expected, actual, since } = self;
+        let Conflict { cmd, document: (_, name), expected, actual, since, layers, more_layers } = self;
         let name = prose(name);
         write!(f, "conflict: `{cmd}` expected revision {expected} of \"{name}\", but it is at revision {actual}: nothing was changed.")?;
         if expected > actual {
@@ -85,7 +91,16 @@ impl std::fmt::Display for Conflict {
             }
             write!(f, ".")?;
         }
-        write!(f, " Inspect the document again, then retry with ifRevision {actual}.")
+        if !layers.is_empty() {
+            let named: Vec<String> = layers.iter().take(5).map(crate::changes::Changed::say).collect();
+            let more = if *more_layers || layers.len() > 5 { ", …" } else { "" };
+            write!(f, " Layers: {}{more}.", named.join(", "))?;
+        }
+        write!(f, " Inspect the document again, then retry with ifRevision {actual}.")?;
+        if !layers.is_empty() {
+            write!(f, " Keep what others changed; `doc.changes {{since: {expected}}}` has the values before and after.")?;
+        }
+        Ok(())
     }
 }
 
@@ -112,6 +127,13 @@ fn no_folder_text(path: &str, folder: &str, file: bool) -> String {
             "{path} wasn't written: the folder {folder} doesn't exist (folders aren't created when saving or exporting). Create it first, or choose a path in an existing folder"
         )
     }
+}
+
+fn locked_text(cmd: &str, node: NodeId, name: &str) -> String {
+    format!(
+        "`{cmd}` would change layer {node} \"{}\", which is locked (or something in it): nothing was changed. An AI agent leaves locked layers as they are; if the person asks you to change it, take the lock off first (`node.set {{ids: [{node}], props: {{locked: false}}}}`)",
+        prose(name)
+    )
 }
 
 fn busy_text(cmd: &str, by: Option<&str>) -> String {
@@ -199,6 +221,7 @@ impl EngineError {
             EngineError::Conflict(_) => "conflict",
             EngineError::OtherAuthor { .. } => "otherAuthor",
             EngineError::Busy { .. } => "busy",
+            EngineError::Locked { .. } => "locked",
             EngineError::Step { error, .. } => error.code(),
             EngineError::Waiting => "waiting",
             EngineError::Internal { .. } => "internal",
@@ -250,11 +273,20 @@ impl EngineError {
                 d["expected"] = json!(c.expected);
                 d["actual"] = json!(c.actual);
                 d["since"] = Value::Array(c.since.iter().map(crate::Change::to_json).collect());
+                d["layers"] = Value::Array(c.layers.iter().map(crate::changes::Changed::to_json).collect());
+                if c.more_layers {
+                    d["moreLayers"] = json!(true);
+                }
             }
             EngineError::OtherAuthor { cmd, label, author } => {
                 d["command"] = json!(cmd);
                 d["label"] = json!(label);
                 d["author"] = json!(author);
+            }
+            EngineError::Locked { cmd, node, name } => {
+                d["command"] = json!(cmd);
+                d["node"] = json!(node);
+                d["name"] = json!(name);
             }
             EngineError::Busy { cmd, by } => {
                 d["command"] = json!(cmd);

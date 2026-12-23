@@ -87,11 +87,11 @@ played by hand.
 </tr>
 <tr>
 <td width="50%" valign="top">
-  <img src="docs/images/m11-dashboard-1440.png" alt="The pantry dashboard frame at 1440 pixels wide, in the loading state it opens in: a header with actions, four KPI cards in one row showing placeholders, the low-stock list and a side panel beside it" width="100%">
+  <img src="docs/images/m11-dashboard-1440.png" alt="The pantry dashboard frame at 1440 pixels wide, in the state it settles in: the low-stock list first, emptiest shelf at the top with a level bar per row, deliveries and shift notes beside it, three figures under it" width="100%">
   <p align="center"><sub><b>Responsive by constraints and auto layout</b>: the dashboard at 1440 px …</sub></p>
 </td>
 <td width="50%" valign="top">
-  <img src="docs/images/m11-dashboard-360.png" alt="The same dashboard frame resized to 360 pixels wide: the KPI cards stack in one column and the side panel moves below the list" width="100%">
+  <img src="docs/images/m11-dashboard-360.png" alt="The same dashboard frame resized to 360 pixels wide: the side panel moves below the list and the three figures stack in one column" width="100%">
   <p align="center"><sub>… and the same frame resized to 360 px: nothing redrawn by hand</sub></p>
 </td>
 </tr>
@@ -289,11 +289,15 @@ experimental and drops what that format can't hold (variable and conditional act
   exceptions. Without any font installed, text checks say they are blind.
 - **Authority rules are a convention.** They stop a cooperating agent from settling things for you;
   anything with full access to the control channel or the command line acts as you.
-- **Live editing by two people** merges the design context as a whole: if two people edit it at the
-  same moment in a live session, the later edit wins.
+- **Live editing by two people** merges the design context entry by entry and field by field; only
+  when both change the same field does the later edit win. It needs the hosting side (the app that
+  started the session, or the server) to be this version or newer: an older host still keeps the
+  later edit whole.
 - **The Design context panel** has had two hands-on checks by people who didn't build it, and what
-  they found is fixed ([`docs/review-record.md`](docs/review-record.md)). Messages from the rules and
-  the simulator are in English in every language, and some engine refusals still show command ids.
+  they found is fixed ([`docs/review-record.md`](docs/review-record.md)). It says what the rules
+  found in plain English and Vietnamese (the Vietnamese was written by the team, not reviewed by a
+  native-speaking designer); other languages show the English, what the simulator says step by step
+  is English everywhere, and some engine refusals still show command ids.
 - **Accessibility**: the app has keyboard navigation and screen-reader names (AccessKit); the new
   Design context panel's text contrast was measured in both themes (at least 4.5:1; the lowest
   measured, text on the brand colours, is 4.75:1) and Tab reaches its fields and buttons. A
@@ -312,7 +316,7 @@ experimental and drops what that format can't hold (variable and conditional act
 
 - [`docs/mcp.md`](docs/mcp.md): every MCP tool, the working document, revisions and errors, design
   context and verification, prompts and resources.
-- [`docs/examples.md`](docs/examples.md): the three example prototypes and how to run their scenarios.
+- [`docs/examples.md`](docs/examples.md): the example prototypes and how to run their scenarios.
 - [`docs/control-protocol.md`](docs/control-protocol.md) and [`docs/cli.md`](docs/cli.md): the app's
   control channel and the command line.
 - [`docs/design/book-to-product.md`](docs/design/book-to-product.md): the research behind the design

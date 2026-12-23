@@ -2,8 +2,8 @@
 //! simulator with what each step did; what the flow check finds on the page, as facts; and the
 //! frames declared as places where a flow may end; then the states of the screens (`states.rs`).
 //!
-//! Scenario steps are written by AI agents and from the command line (`proto.scenario.add`); this
-//! panel reads, runs and removes them.
+//! Scenarios are written here (`steps.rs`), by AI agents and from the command line
+//! (`proto.scenario.*`), with the same commands.
 
 use egui::Ui;
 use figcraft_doc::NodeId;
@@ -12,7 +12,8 @@ use serde_json::{Value, json};
 
 use super::findings::found;
 use super::{
-    Cx, act, author_name, authorship, body, button, chip, entry, flow_row, go_to, heading, keep, link, pad, part, primary, quiet, refusal_for,
+    Cx, act, author_name, authorship, body, button, chip, entry, flow_row, go_to, heading, keep, link, pad, part, primary, quiet, reach, refusal_for,
+    steps::{self, Place},
     steps_text, strong,
 };
 use crate::FigApp;
@@ -32,7 +33,7 @@ const GESTURES: [(Gesture, &str); 8] = [
 ];
 
 /// A layer as a sentence names it: its name in quotes, or that it is gone.
-fn layer(cx: &Cx, id: NodeId) -> String {
+pub(super) fn layer(cx: &Cx, id: NodeId) -> String {
     match cx.name(id) {
         Some(name) => format!("“{name}”"),
         None => trf("missing layer ({id})", &[("id", &id)]),
@@ -40,7 +41,7 @@ fn layer(cx: &Cx, id: NodeId) -> String {
 }
 
 /// What a step does, in words.
-fn step_text(cx: &Cx, action: &StepAction) -> String {
+pub(super) fn step_text(cx: &Cx, action: &StepAction) -> String {
     match action {
         StepAction::Gesture { node, gesture } => {
             let key = GESTURES.iter().find(|(g, _)| g == gesture).map_or("{layer}", |(_, text)| text);
@@ -57,14 +58,16 @@ fn step_text(cx: &Cx, action: &StepAction) -> String {
 
 pub(super) fn show(app: &mut FigApp, ui: &mut Ui, cx: &Cx) {
     scenarios(app, ui, cx);
+    super::sizes::show(app, ui, cx);
     flow_check(app, ui, cx);
     end_states(app, ui, cx);
     super::states::show(app, ui, cx);
 }
 
-/// Run `proto.scenario.run` (one scenario, or all) and keep what it answered.
+/// Run `proto.scenario.run` (one scenario, or all) and keep what it answered. A person pressing
+/// Run wants to know what a person would meet, so every step is hit-tested too (`reach.rs`).
 fn run(app: &mut FigApp, id: Option<&str>) {
-    let params = id.map_or_else(|| json!({}), |id| json!({"id": id}));
+    let params = id.map_or_else(|| json!({"hitTest": true}), |id| json!({"id": id, "hitTest": true}));
     if let Some(result) = act(app, id.unwrap_or("scenarios"), "proto.scenario.run", params) {
         keep(app, result, |r, ran| r.scenario_run = Some(ran));
         // What the scenarios show of the declared states goes with them.
@@ -82,12 +85,21 @@ fn scenarios(app: &mut FigApp, ui: &mut Ui, cx: &Cx) {
     );
     let list = &cx.design.scenarios;
     pad(ui, |ui| {
-        quiet(ui, tr("AI agents and the command line write scenarios (proto.scenario.add). Here you can read, run and remove them."));
-        ui.add_space(4.0);
         if list.is_empty() {
             quiet(ui, tr("No scenarios are stored in this file."));
-        } else if primary(ui, tr("Run all")) {
-            run(app, None);
+            ui.add_space(4.0);
+        }
+        if steps::scenario_open(app, None) {
+            steps::scenario_form(app, ui, cx);
+        } else {
+            flow_row(ui, |ui| {
+                if !list.is_empty() && primary(ui, tr("Run all")) {
+                    run(app, None);
+                }
+                if button(ui, tr("New scenario")) {
+                    steps::open_scenario(app, cx, None);
+                }
+            });
         }
         refusal_for(app, ui, "scenarios");
         if let Some(ran) = app.ui.context.results(cx.uid).and_then(|r| r.scenario_run.as_ref()) {
@@ -108,6 +120,10 @@ fn scenarios(app: &mut FigApp, ui: &mut Ui, cx: &Cx) {
 }
 
 fn scenario(app: &mut FigApp, ui: &mut Ui, cx: &Cx, s: &Scenario) {
+    if steps::scenario_open(app, Some(&s.id)) {
+        steps::scenario_form(app, ui, cx);
+        return;
+    }
     flow_row(ui, |ui| {
         quiet(ui, &s.id);
         quiet(ui, &steps_text(s.steps.len()));
@@ -129,6 +145,7 @@ fn scenario(app: &mut FigApp, ui: &mut Ui, cx: &Cx, s: &Scenario) {
             }
         }
     });
+    steps::repairs(app, ui, cx, s);
     // What the last run said about this scenario.
     let result = app
         .ui
@@ -139,6 +156,7 @@ fn scenario(app: &mut FigApp, ui: &mut Ui, cx: &Cx, s: &Scenario) {
     if let Some(r) = &result {
         ui.add_space(4.0);
         outcome(ui, r, s.steps.len());
+        reach::summary(app, ui, cx, &s.id, r);
     }
     let open = app.ui.context.unfolded.contains(&s.id);
     ui.add_space(4.0);
@@ -146,12 +164,15 @@ fn scenario(app: &mut FigApp, ui: &mut Ui, cx: &Cx, s: &Scenario) {
         if button(ui, tr("Run")) {
             run(app, Some(&s.id));
         }
-        if !s.steps.is_empty() && button(ui, if open { tr("Hide the steps") } else { tr("Show the steps") }) {
+        if button(ui, if open { tr("Hide the steps") } else { tr("Show the steps") }) {
             if open {
                 app.ui.context.unfolded.remove(&s.id);
             } else {
                 app.ui.context.unfolded.insert(s.id.clone());
             }
+        }
+        if button(ui, tr("Edit")) {
+            steps::open_scenario(app, cx, Some(s));
         }
         if button(ui, tr("Remove")) {
             act(app, &s.id, "proto.scenario.remove", json!({"id": s.id}));
@@ -162,14 +183,40 @@ fn scenario(app: &mut FigApp, ui: &mut Ui, cx: &Cx, s: &Scenario) {
         ui.add_space(4.0);
         for (i, step) in s.steps.iter().enumerate() {
             let ran = result.as_ref().and_then(|r| r["steps"].as_array()?.get(i));
-            body(ui, &format!("{}. {}", i + 1, step_text(cx, &step.action)));
-            if !step.note.is_empty() {
-                quiet(ui, &step.note);
+            if steps::is_open(app, &s.id, Place::Step(i)) {
+                steps::form(app, ui, cx, s);
+                continue;
             }
+            steps::describe(ui, cx, i, &step.action, &step.expect, &step.note);
             if let Some(ran) = ran {
                 step_result(ui, ran);
+                reach::step(ui, ran);
             }
-            ui.add_space(2.0);
+            if !steps::writing(app, &s.id) {
+                steps::step_buttons(app, ui, s, i);
+            }
+            ui.add_space(6.0);
+        }
+        if steps::is_open(app, &s.id, Place::New) {
+            steps::form(app, ui, cx, s);
+        } else if !steps::writing(app, &s.id) && button(ui, tr("Add a step")) {
+            steps::open(app, s, Place::New);
+        }
+        ui.add_space(6.0);
+        if steps::is_open(app, &s.id, Place::End) {
+            steps::form(app, ui, cx, s);
+        } else {
+            strong(ui, tr("At the end"));
+            let lines = steps::expect_lines(cx, &s.expect);
+            if lines.is_empty() {
+                quiet(ui, tr("Nothing is checked after the last step."));
+            }
+            for line in &lines {
+                quiet(ui, line);
+            }
+            if !steps::writing(app, &s.id) && button(ui, if s.expect.is_empty() { tr("Say what should be true") } else { tr("Edit") }) {
+                steps::open(app, s, Place::End);
+            }
         }
     }
 }
@@ -182,9 +229,13 @@ pub(super) fn simulated(result: &Value) -> Option<(String, String)> {
         return None;
     }
     let left_out: Vec<&str> = result["notModelled"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-    let short: Vec<&str> = left_out.iter().map(|s| not_modelled_short(s)).collect();
+    // What a pointer reaches was worked out for this run, and is said step by step.
+    let tested = |s: &str| result["hitTest"].is_object() && s.starts_with(HIT_TESTING);
+    let short: Vec<&str> = left_out.iter().filter(|s| !tested(s)).map(|s| not_modelled_short(s)).collect();
     Some((trf("Simulated (not modelled: {items})", &[("items", &short.join("; "))]), left_out.join("\n")))
 }
+
+const HIT_TESTING: &str = tr_noop("pointer hit-testing");
 
 /// The short forms of what the simulator leaves out (`proto_verify::NOT_MODELLED`, each up to
 /// its explanation), as the panel names them in the UI language.
@@ -193,7 +244,7 @@ pub(crate) const NOT_MODELLED_SHORT: [&str; 8] = [
     tr_noop("scroll position"),
     tr_noop("drag direction"),
     tr_noop("the device frame and responsive resizing"),
-    tr_noop("pointer hit-testing"),
+    HIT_TESTING,
     tr_noop("a gesture step is one trigger"),
     tr_noop("the player's own keys"),
     tr_noop("widgets"),
@@ -376,7 +427,7 @@ fn end_states(app: &mut FigApp, ui: &mut Ui, cx: &Cx) {
         // `proto.endState.set` that only gives a new reason leaves it a proposal (only Accept,
         // above, accepts it), so rewording what the agent wrote accepts nothing unasked.
         if cx.name(e.node).is_some()
-            && let Some(reason) = widgets::multiline_field(ui, cx.id(("end", e.node)), &e.reason, "", 1)
+            && let Some(reason) = widgets::multiline_field_named(ui, cx.id(("end", e.node)), &e.reason, "", 1, tr("Why the flow may end here"))
         {
             act(app, "ends", "proto.endState.set", json!({"id": e.node, "reason": reason}));
         }
@@ -427,11 +478,7 @@ mod tests {
             assert_eq!(not_modelled_short(item), short, "English shows the engine's own words");
         }
         let vi = crate::i18n::languages().iter().find(|l| l.code == "vi").expect("the Vietnamese catalog");
-        for key in NOT_MODELLED_SHORT.into_iter().chain([
-            "Messages from the rules and the simulator are in English.",
-            "proposed by {name}",
-            "accepted by {name}",
-        ]) {
+        for key in NOT_MODELLED_SHORT.into_iter().chain(["Messages from the simulator are in English.", "proposed by {name}", "accepted by {name}"]) {
             let found = vi.ui.iter().find(|(k, _)| *k == key);
             assert!(matches!(found, Some((_, crate::i18n::Text::Plain(t))) if *t != key), "{key:?} has no Vietnamese text");
         }

@@ -400,6 +400,7 @@ a later step can use `{"$step": 0, "field": "ids/0"}` to target the first match.
 | Tool | What it does |
 |---|---|
 | `get_capabilities {}` | What this server and the app behind it can do: `backend` (`headless` \| `attached`), `window`, `player` (whether a live prototype player can exist), the automation `roots`, the `workingDocument` and the open `documents`, the number of `commands`, `features`, `limits` and file `formats`. Call it first (see Capabilities below). |
+| `get_guide {name?, arguments?}` | The working methods (the [prompts](#prompts)) for a client that doesn't show MCP prompts: the list, or with `name` one in full. |
 | `use_document {document}` | Choose the working document: a file's `id`, its path, or `"front"`. Returns `{workingDocument, documents}` (see Working document, revisions and conflicts below). |
 | `list_commands {filter?}` | Every command: id, label, menu, shortcut, undoable, params doc. |
 | `run_command {command, params}` | Run any command (e.g. `align.left`, `layout.add`, `component.create`, `instance.place` (drop an instance at a page point into the frame or auto layout slot under it), `component.exposeInstance` / `instance.exposed` (nested instance properties on instances), `component.makeSlot` / `instance.slotInsert` / `instance.resetSlot` (slots, below), `inspect.code` (CSS, HTML + CSS for a whole frame, React, Leptos, Vue, SwiftUI, Jetpack Compose, ArkUI or Flutter for a layer; components take their properties as parameters and instances are calls, see Developer Mode below), `inspect.properties` (layout, auto layout, typography, fills, strokes and effects with their style and variable names; `colorFormat`: hex, rgb, css, hsl or hsb), `inspect.assets` (layers under the selection with export settings, icons and images, each with its `kind`), `inspect.code` takes `unit: rem` and `rootFontSize` for CSS, HTML, React, Leptos and Vue, `style.create`, `variable.bind`, `variable.update` (rename, describe, scope), `variable.set` with `{alias}` or a colour calculation (`{alpha}`, `{mix}`), `variable.renameMode` / `variable.removeMode`, `variable.deleteCollection`, `proto.interaction.add`, `codeConnect.set` (components linked to real code, see Developer Mode below)). |
@@ -411,11 +412,13 @@ a later step can use `{"$step": 0, "field": "ids/0"}` to target the first match.
 | `select {ids}` | Replace the selection (`[]` deselects). |
 | `export {ids, format, scale \| size, path?, bleed?, cropMarks?, bleedMarks?, cmyk?, contentsOnly?, includeBoundingBox?, svgOutlineText?, svgIdAttribute?, svgSimplifyStroke?, vdCompat?, colorProfile?, quality?}` | png, jpg, svg, webp, pdf, xml (an Android Vector Drawable: `svgIdAttribute` writes `android:name`, `vdCompat` is `bestEffort` (default: approximated with a warning), `exact` (left out with a warning) or `ignore` (no warnings: overlapping layer opacity dropped, even-odd fills kept as `fillType="evenOdd"`, diamond gradients left out), and the result lists `warnings` for what was changed or left out), or `fig`: the whole file as `.fig`, experimental (see Exporting `.fig` files below); `size` is `2x`, `512w` or `512h`; `quality` is the JPG quality, 1 to 100 (default 90). The image covers what the layers paint (shadows towards their offset, strokes, unclipped children, a mask group's mask; hidden layers take no room; a slice is its area with everything under it, or only the frame or group it sits in while `contentsOnly` is on); `contentsOnly: false` also draws every other layer showing in that area, `includeBoundingBox` exports the layers' own boxes; SVG: `svgOutlineText: false` keeps `<text>`, `svgIdAttribute` writes unique ids from layer names, `svgSimplifyStroke: false` writes every stroke as an outline; png, jpg and webp: `colorProfile` is `sameAsFile` (default: the document's profile), `srgb` or `displayP3`, the pixels converted (out-of-gamut colors clip) and the file tagged for it (PNG: `sRGB` chunk, or ICC and `cICP` for Display P3; JPG: ICC profile; WebP: ICC profile for Display P3, none for sRGB) (SVG, XML and RGB PDF output are always sRGB; PDF with `cmyk` is DeviceCMYK). The same options go in export settings (`export.add` / `export.update`). PDF: frames one page each (sized in points), anything else together on one page; print options: `bleed` (points or a length like `"3mm"`, `"0.125in"`), crop and bleed marks, CMYK colour (see Exports below), also taken by `file.export`, `file.exportLayers`, `file.exportFramesPdf` and stored per export setting by `export.add` / `export.update`; `run_command` `file.exportFramesPdf {page?, path?}` writes every top-level frame of a page. Without `path`, images come back as MCP image content, SVG as text, XML as text followed by `{format, bytes, warnings}`. Layers' own export settings: `run_command` with `export.add` / `export.update {index, size?, suffix?, format?}` / `export.remove` and `file.exportLayers {ids?, dir?, assets?}` (every layer once per setting, named `<layer><suffix>.<format>`, a slash in a layer name making a folder; `assets: true` exports the Inspect tab's assets instead: icons as SVG, images as PNG). |
 | `screenshot {ids?, scale?, maxSize?, window?}` | PNG of the page (with background) or of layers, scaled to fit `maxSize` (default 1600). `window: true` captures the app window in front when attached, a window id (see Windows below) that window. |
-| `design_context {}` | Why the file is the way it is (`design.get`): the brief, the stage, assumptions, decisions, scenarios, end states, findings, alternatives and links to layers that are gone. Read it before designing and before reporting (see Design context and verification below). |
-| `check_design {scope?, rules?, record?}` | The design measured by deterministic rules (`design.check`): `findings`, `summary`, the `rules` that ran with the standard each cites, the rules `skipped` at the file's stage, the `stage`, and `warnings` (what the whole run can't see, e.g. a session without fonts). `record: true` also stores the findings (`design.check.record`) and adds `recorded` and `stored` (the stored findings with their ids). Not a quality score. |
-| `check_prototype {page?}` | The page's prototype as facts (`proto.check`): `prototyped`, `starts`, `screens` (reachable, end state, dead end, outgoing interactions), `problems` and `ok`. Nothing is played or changed. |
-| `simulate_prototype {start?, steps, expect?, stopOnFailure?, image?, scale?}` | Steps played without a window on a copy of the file (`proto.simulate`): the state they lead to and what each step set off. `image: true` adds a PNG of the final state as image content (`proto.snapshot`) and `image: {format, width, height, scale}` to the JSON. Each result says `simulated: true`, lists what the simulator leaves out (`notModelled`) and where it still differs from the app's player (`knownDifferences`): a pass says the state rules produced that state, not that a person used it. |
-| `run_scenarios {id?}` | The stored scenarios run on the simulator (`proto.scenario.run`): `passed`, `total`, `failed` and each result with its failed step. `total: 0` is nothing run, not a pass. |
+| `design_context {view?, …}` | With `view`, one question answered short and in pages: `waiting`, `reusable`, `changes`, `states`, `evidence`, `handover` (see [Short answers](#short-answers)). Without it, all of it: why the file is the way it is (`design.get`): the brief, the stage, assumptions, decisions, scenarios, end states, findings, alternatives and links to layers that are gone. Read it before designing and before reporting (see Design context and verification below). |
+| `check_design {scope?, rules?, record? \| reproduce}` | With `reproduce: <finding id>`, the least it takes to see one stored finding again (see [Short answers](#short-answers)). Else the design measured by deterministic rules (`design.check`): `findings`, `summary`, the `rules` that ran with the standard each cites, the rules `skipped` at the file's stage, the `stage`, and `warnings` (what the whole run can't see, e.g. a session without fonts). `record: true` also stores the findings (`design.check.record`) and adds `recorded` and `stored` (the stored findings with their ids). Not a quality score. |
+| `check_prototype {page? \| reach, gesture?, start?, as?, viewport?, maxSteps?}` | With `reach: <layer id>`, whether a person can get to that layer and use it (see [Short answers](#short-answers)). Else the page's prototype as facts (`proto.check`): `prototyped`, `starts`, `screens` (reachable, end state, dead end, outgoing interactions), `problems` and `ok`. Nothing is played or changed. |
+| `simulate_prototype {start?, steps, expect?, stopOnFailure?, hitTest?, viewport?, image?, scale?}` | Steps played without a window on a copy of the file (`proto.simulate`): the state they lead to and what each step set off. `image: true` adds a PNG of the final state as image content (`proto.snapshot`) and `image: {format, width, height, scale}` to the JSON. Each result says `simulated: true`, lists what the simulator leaves out (`notModelled`) and where it still differs from the app's player (`knownDifferences`): a pass says the state rules produced that state, not that a person used it. `hitTest: true` also says of every pointer step whether a pointer would reach its layer (`hit`; see [What a pointer reaches](#what-a-pointer-reaches)). |
+| `run_scenarios {id?, hitTest?, viewport?}` | The stored scenarios run on the simulator (`proto.scenario.run`): `passed`, `total`, `failed` and each result with its failed step. `total: 0` is nothing run, not a pass. `hitTest: true` as in `simulate_prototype`. |
+| `stress_prototype {sizes, texts?, scenarios?, screens?, try?, images?}` | The prototype at other screen sizes and with other texts, on copies (`proto.stress`): `cells`, the `problems` a size or a text caused, `atDesign`, `missingFonts`, and with `try` what a repair mends and breaks over the whole matrix. `images: true` adds pictures of the first three problems, cut round their layers (see [Other sizes and texts](#other-sizes-and-texts)). |
+| `change_impact {node \| variable \| style, fields?, limit?, offset?}` | What an edit to something shared would reach (`design.impact`), without changing anything: the copies, bindings and interactions that use it, their screens, the stored scenarios to run again, and with `fields` the copies that keep a value of their own (`kept`). |
 | `open_file {path, variables?, reload?}` / `save_file {path?}` | Open `.figcraft`, `.json` (Figgure My UI JSON or REST API file JSON with its variables, see below), `.fig` or FigJam `.jam` (best effort, see below), `.sketch` (Sketch 48 and newer, best effort), `.svg` (see Importing SVG below) or an image; save as `.figcraft`. `open_file` returns `opened` (for a file opened anew, a `summary` of `name`, `pages`, `layers` and `images`, and `warnings` or `repairs`; a file that was already open gives its `index`, with `stale: true` when the file changed on disk since that tab read or saved it; `reload: true` reads it again into the tab, refused while the tab has unsaved changes) and the document's `document` outline. |
 | `undo {others?, ifRevision?}` / `redo {others?, ifRevision?}` | Step through history: the agent's own steps. A step the user or another agent made, or a change of theirs with no undo step made after the agent's step, is refused (code `otherAuthor`, naming it and its author): leave it, or ask them; pass `others: true` only if the person asked you to take back their step. |
 | `pointer {kind, x, y, to?, steps?, tool?, shift, alt, cmd, pressure?, pressureTo?}` | Mouse gestures in page coordinates with the current tool: `click`, `double`, `drag`, `down`, `move`, `up`, `hover`. A dragged layer drops into the frame or auto layout slot under the pointer, except one inside a group, a boolean group or an instance (outside its slots), which only moves. `pressure` (0–1) is pen pressure; a drag goes from `pressure` to `pressureTo` (see Brushes and pen pressure). The gestures act on the editor canvas, never on a prototype that is playing (see Design context and verification below). |
@@ -1509,10 +1512,10 @@ Headless (one session, no windows) and in the browser the two commands do nothin
  "roots": null,
  "workingDocument": {"id": 1, "name": "Untitled", "revision": 1, "front": true},
  "documents": [{"id": 1, "name": "Untitled", "revision": 1, "front": true}],
- "commands": 696,
- "features": {"prototypeSimulator": true, "prototypeSnapshot": true, "scenarios": true, "flowCheck": true,
+ "commands": 708,
+ "features": {"prototypeSimulator": true, "prototypeSnapshot": true, "pointerHitTest": true, "scenarios": true, "sizesAndTexts": true, "changeImpact": true, "flowCheck": true,
               "designContext": true, "declaredStates": true, "requiredElements": true,
-              "checks": ["contrast.text", "contrast.unmeasured", "text.clipped", "…", "context.requiredMissing", "flow.brokenTarget", "…", "scenario.fails", "…", "states.none", "…"],
+              "checks": ["contrast.text", "contrast.unmeasured", "text.clipped", "…", "context.requiredMissing", "flow.brokenTarget", "…", "scenario.fails", "scenario.blocked", "…", "states.none", "…"],
               "workingDocument": true, "conflictDetection": true, "historyAuthors": true,
               "structuredErrors": true, "engineErrorCodes": true, "appIdentity": true},
  "limits": {"maxLineBytes": 33554432, "maxResponseBytes": 8388608, "maxScreenshotSide": 8192, "historySteps": 20},
@@ -1520,7 +1523,7 @@ Headless (one session, no windows) and in the browser the two commands do nothin
              "save": ["figcraft", "fig"], "export": ["png", "jpg", "svg", "webp", "pdf", "xml", "fig"]}}
 ```
 
-(The numbers are this build's, which has 23 check rules: the design rules, the flow and scenario
+(The numbers are this build's, which has 24 check rules: the design rules, the flow and scenario
 rules and the declared-state rules; `crates/mcp/tests/it/guidance.rs` holds this count to the
 engine's. An app from before the simulator answers `prototypeSimulator: false`.)
 
@@ -1534,7 +1537,8 @@ engine's. An app from before the simulator answers `prototypeSimulator: false`.)
   commands `proto.simulate`, `proto.scenario.run`, `proto.check`, `design.get`, `proto.state.list`
   and `design.required.add` are in the backend's command list,
   `prototypeSnapshot` when `proto.snapshot` is (the picture `simulate_prototype {image: true}`
-  returns), and `checks` are the rule ids `design.check.rules` returns. Attached to an app built before
+  returns), `pointerHitTest` when `proto.hitTest` is, `sizesAndTexts` when
+  `proto.stress` is, `changeImpact` when `design.impact` is, and `checks` are the rule ids `design.check.rules` returns. Attached to an app built before
   revisions, `conflictDetection` and `historyAuthors` are false, and `engineErrorCodes` is false
   when the app sends only the text of an error (its code is then `error`).
 - Call it again after an error with code `transport`: an attached app may have been restarted.
@@ -1584,21 +1588,46 @@ text is checked in the request that acts, headless and with an attached app whos
 says `canvasIfRevision`; an app from before that ignores `ifRevision` on its canvas methods, so for
 it the engine checks first, in a request of its own just before, which a change in between can
 slip past). When the document is at another revision the call
-changes nothing and fails with code `conflict`: `expected`, `actual`, and `since`, the changes made
-in between with who made each (the last 200 are remembered):
+changes nothing and fails with code `conflict`: `expected`, `actual`, `since`, the changes made
+in between with who made each (the last 200 are remembered), and `layers`, the layers that aren't as
+they were, with which of their properties differ and who changed them (at most 20; `moreLayers`
+says there are others):
 
 ```json
 {"error": {"code": "conflict", "command": "node.set", "expected": 7, "actual": 9,
            "since": [{"revision": 8, "label": "Move", "author": "user"},
                      {"revision": 9, "label": "Undo Rename", "author": "Cursor (agent)"}],
+           "layers": [{"id": 12, "name": "Consent", "change": "changed", "fields": ["characters"], "by": ["user"]}],
            "document": {"id": 3, "name": "Checkout", "revision": 9, "front": true},
            "message": "conflict: `node.set` expected revision 7 of \"Checkout\", but it is at revision 9: nothing was changed. Changed since: Move (user), Undo Rename (Cursor (agent)). Inspect the document again, then retry with ifRevision 9."}}
 ```
 
-Look at the document again, then repeat the call with `ifRevision: actual`. `ifRevision` is a
+Don't repeat the call as it was. Read what changed (`run_command doc.changes {since: expected}`),
+drop from your plan what the person has settled since, work out positions and sizes again from what
+is there now, and send what is left with `ifRevision: actual`. When you both changed the same
+property, theirs stands: say so and ask, don't write yours over it. `ifRevision` is a
 parameter of every engine command (`run_command {command, params: {…, ifRevision}}` works as well,
 also over the control channel and in `figguremyui-cli run`); the steps of a batch are checked against
 the revision the batch started from, so the same number goes on all of them.
+
+**What changed.** `run_command doc.changes {since, others?, offset?, limit?}` answers "what changed
+since I last looked?": the layers `added`, `removed` or `changed` since revision `since`, in file
+order, each with `properties: {name: {before, after}}`, the `screen` it is on and who changed it
+(`by`); `file`, the other parts of the file that differ (`styles`, `variables`, `design.decisions`…);
+and `changes`, the steps with their authors. `others: true` leaves out layers only you changed. A
+layer changed and changed back isn't listed. `known: false` means the revision is no longer
+remembered: read the document again.
+
+**Locked layers.** A layer a person locked, and everything in it, is not an agent's to change: a
+command or batch that would is refused with code `locked`, naming the layer (`node`), and nothing of
+it stays. Changes around it are fine, also when auto layout moves it along. Only when the person
+asks for the change, take the lock off (`node.set {props: {locked: false}}`, a step in the history
+under your name), change it, and lock it again; all three can be one batch.
+
+**What goes back and what doesn't.** A batch is all or nothing for the *document*: when a step fails,
+its layers, styles, variables, design context and history are as they were before the batch. It
+says nothing about the world outside: a file a step exported or saved, or a request it sent,
+stays done.
 
 **Whose step.** Each undo step remembers who made it: the agent (as its comments are signed,
 "Claude (agent)") or `user`. `inspect_document` lists them in `history.steps` (`[{label, author}]`,
@@ -1652,6 +1681,7 @@ undo or a discard refused), `by` (whose gesture made a call `busy`: `user` or an
 | `noSuchNode` | A layer id that doesn't exist in this document. |
 | `noDocument` | No document is open, or the one named (or the working document) is not open. |
 | `conflict` | `ifRevision` didn't match: somebody changed the document since. |
+| `locked` | An agent's change to a layer somebody locked, or to something in it: nothing was changed. `node` and `name` say which. |
 | `otherAuthor` | An undo or redo would take somebody else's step, or a revert, close, reload, branch or live-session command would throw away their unsaved work or undo history. |
 | `busy` | A person (or another agent) is in the middle of a gesture or text edit on this file: nothing was changed; try again shortly. |
 | `notAvailable` | The command can't run now (nothing selected, a read-only file, a version shown…). |
@@ -1719,6 +1749,8 @@ each step proves, and the prompts spell it out for particular jobs:
 | `design_context` | `design.get` | What is on record: the brief with its required elements, the stage, assumptions with their status, decisions with who stands behind them, scenarios, end states, the states screens are declared to have, findings, alternatives, links to layers that are gone | That any of it is true. An assumption is `untested` until a person records evidence; a `proposed` decision is an agent's until a person accepts it |
 | `check_prototype` | `proto.check` | Facts of the flow graph: starts, which screens an interaction leads to, dead ends against declared end states, actions whose target is gone, overlays without a way out | That a person finds the way. Every interaction counts as a possible step; `ok` means only that these rules found no blocker or major problem |
 | `run_scenarios` | `proto.scenario.run` | Each stored walk reaches the states it expects, under the simulator's rules | That the scenarios cover what matters. `total: 0` is nothing run |
+| `stress_prototype` | `proto.stress`, and `proto.snapshot` for the images | At these sizes, with these texts, the scenarios pass or not, and what is cut, split, drawn over something else or out of a pointer's reach; with `try`, what an edit mends and breaks at all of them | That a layout reads well at a size, or how the design should change there. Frames are resized by their own constraints and auto layout; no real device, browser or system text size was used |
+| `change_impact` | `design.impact` | Which layers, screens and stored scenarios an edit reaches, and which copies keep a value of their own | That the edit is right for them. Run the listed scenarios after it |
 | `simulate_prototype` | `proto.simulate`, and `proto.snapshot` for the image | These steps produce this state; with `image: true`, what that state looks like | Anything the simulator does not model (below), or that a person used it |
 | `check_design` | `design.check`, with `record` also `design.check.record` | What the named rules measure, each with its threshold and the standard it comes from; the same file gives the same findings | Quality, or fitness for the purpose. Rules under `skipped` did not run; no findings is not "good" |
 
@@ -1830,12 +1862,24 @@ still returned, with `image: {error}`.
   `design.finding.add` (a `judgement` or a person's `feedback`), `design.finding.list`,
   `design.finding.address`, `design.finding.recheck`, `design.finding.verify`,
   `design.finding.accept`, `design.finding.reopen`, `design.finding.remove`.
-- Alternatives: `design.alternative.create` (copies the source beside itself), `update`,
+- Parts made twice: `design.duplicates` pairs components (and frames that repeat one by hand) by
+  structure and bindings or names, never by looks; `design.consolidate.preview {keep, replace,
+  picture?}` shows on a copy what making two one would lose or change, and `design.consolidate`
+  does it only when no text and no link would be lost. The replaced component stays in the file.
+- Alternatives: `design.alternative.create` (copies the source beside itself; `changes` is the one
+  thing it changes to answer the question), `update`,
   `question`, `compare` (facts, never a ranking), `choose`, `remove`.
 - Required elements of the brief: `design.required.add` / `set` / `remove` / `accept`.
 - The prototype: `proto.check`, `proto.simulate`, `proto.snapshot`, `proto.scenario.add` / `set` /
-  `remove` / `list` / `run`, `proto.endState.set` / `list` / `accept`, `proto.state.set` /
+  `remove` / `list` / `run`, one step at a time with `proto.scenario.step.add` / `set` / `move` /
+  `duplicate` / `remove`, `proto.scenario.retarget`, `proto.hitTest`, `proto.stress`, `proto.endState.set` / `list` / `accept`, `proto.state.set` /
   `remove` / `accept` / `list`.
+
+A stored scenario names its layers by id. When one of them is deleted, `proto.scenario.list` gives
+it under `missing` (`[{at, id}]`), the scenario fails, and nothing is guessed: a layer of the same
+name may be another one. The rest of the scenario can still be edited. Ask which layer took its
+place, then `proto.scenario.retarget {from, to}` puts it everywhere the old one stood, in every
+scenario you may edit or in none.
 
 `proto.snapshot {start?, steps?, scale?, path?}` is the picture on its own: it plays the steps
 `proto.simulate` takes (a step's `expect` is not looked at, and every step runs) on a copy of the
@@ -1885,13 +1929,15 @@ itself, with `simulated: true` and `notModelled`, and the description of `simula
 lists the same in the same words:
 
 - animation and timing (transitions, easing, how long a delay is): a `wait` step fires every
-  pending after-delay interaction at once;
+  pending after-delay interaction of what shows at once. A delay of a screen under an open overlay
+  goes on counting in the player and may fire as the overlay closes; here the next `wait` fires it;
 - scroll position (scroll-to changes nothing; a layer scrolled or clipped out of view still takes
   a gesture);
 - drag direction: an on-drag interaction fires whichever way the animation goes;
 - the device frame and responsive resizing (frames keep the size they have in the file);
-- pointer hit-testing (a gesture names its layer; what overlaps it on screen isn't considered): a
-  gesture reaches the first interaction with that trigger on the layer or on a layer around it;
+- pointer hit-testing (a gesture names its layer and runs its interaction, whatever overlaps it on
+  screen; `hitTest: true` asks beside it whether a pointer would reach the layer): a gesture
+  reaches the first interaction with that trigger on the layer or on a layer around it;
 - a gesture step is one trigger: a click step fires On click only, while a real click in the
   player also runs the layer's Mouse down and Mouse up interactions;
 - the player's own keys (R restarts, Z, the arrow keys);
@@ -1919,11 +1965,137 @@ simulator-player tests):
 - an after-delay interaction while the pointer rests on a hovered layer: the player fires it with
   the hover still showing, the simulator's wait step ends the hover first;
 - restarting: the player's restart forgets which frame each section showed last, which in the
-  simulator only a new run does.
+  simulator only a new run does;
+- a screen or overlay that comes up with a hover, mouse-enter or while-hovering layer, or a variant
+  that reacts to hovering, where the pointer already rests: the player fires it at once, the simulator only when a step hovers it.
+
+<a id="what-a-pointer-reaches"></a>**What a pointer reaches.** A step names its layer, so it passes even when something lies over that
+layer. `hitTest: true` (on `simulate_prototype`, `run_scenarios` and their commands) asks a second
+question of every step made with the pointer, in the state before it: would a pointer over the
+layer reach it? The answer is under the step's `hit`, the counts under `hitTest`, and `passed` is
+never changed by it. `proto.hitTest {target, gesture?, at?, start?, steps?, viewport?, scroll?}`
+asks it of one layer, or of one point (`at: {x, y, from: "layer" | "screen"}`).
+
+- `verdict` is `verified` (the tested point reaches the layer), `contradicted` (it doesn't, and
+  the report says what is in the way), `inconclusive` (what was tried missed and something wasn't
+  tried) or `unsupported` (the layer is hidden, nothing on it reacts, or the gesture is a drag);
+  `reason` is a stable code for why.
+- The rules are the player's own code: `figcraft_engine::proto_view` and `proto_run` lay the
+  screen out and say which layer takes an input, for the player and for the test alike, and the
+  app's tests press real pointer events over whole screens and compare point by point
+  (`crates/ui-egui/src/present/hit_parity_tests.rs`). So only a layer that reacts to the gesture
+  takes it: one that merely paints over a button lets the click through and is listed under
+  `drawnAbove`, never as a blocker.
+- One missed point is not a covered layer. The middle is tested first, then the roomiest free
+  part; `reach.fraction` is the part of what shows of the layer that is reached. Only a layer with
+  no free part is `covered`.
+- Points and boxes (`tested[].screen`, `area`, `reach.free`) are page units from the top-left of
+  the screen that shows the prototype: the page's device, the `viewport` given, or the frame.
+  `tested[].local` is the same point in the layer's own coordinates, to find it in the design.
+- An open dialog is meant to block what is behind it: `underOverlay` says so. If the dialog is
+  right, change the step, not the design.
+- What it leaves out is listed under `limits`: no pointer event is sent, transitions in progress,
+  drags and what hovering sets off on the way aren't looked at, and hotspots are upright boxes, as
+  in the player.
+
+`design.check` and `proto.check` report the same as `scenario.blocked` (major): a layer a stored
+scenario uses with the pointer that a pointer can't reach. A replayable control sheet with one
+button per situation is `examples/build/covered-button.jsonl` ([Examples](examples.md#a-covered-button)).
+
+<a id="other-sizes-and-texts"></a>**Other sizes and texts.** `stress_prototype {sizes, texts?}` lays copies of the prototype out at
+each size, with each kind of text, walks the stored scenarios through every copy with each pointer
+step tested, and measures what shows on the way. The document never changes, so there is no reason
+to resize a person's frame to look at a breakpoint.
+
+- A size is a width, or `{width, height}` for a short screen. Texts are `asIs`, `long` (40% longer,
+  labels twice as long, in the text's own words, so its diacritics stay), `bigNumbers`, `unbroken`
+  (nowhere to break a line), `empty`, `enlarged` (200%), or the caller's own by layer
+  (`{name, set: {<text layer id>: <text>}}`). At most 48 cells.
+- Texts that come from a variable are changed where they show; the variable, the conditions that
+  read it and what a scenario expects a text to read keep the prototype's own value.
+- Each cell says what it is: `designed` (the design's own width and texts), `adaptation` (the same
+  texts at another width) or `exploratory` (other texts: a question asked of the design, not a
+  defect of it as drawn).
+- Beside the rules of `check_design` that show in a state it reports `text.overlap` (two texts drawn
+  over each other) and `text.brokenWord` (a word split over two lines because its box is narrower
+  than the word, "08:3 / 0").
+- A problem names its layers, its cells and `where` it was first seen: the scenario, how many of its
+  steps were taken, the screen and the area. `proto.snapshot {start, steps, as: {width, text},
+  around: <layer>}` draws that place; `images: true` does so for the first three.
+- `try` tests a repair before it is made: the commands run on a copy, the whole matrix runs again,
+  and `tried` lists what it `mends` and what it `breaks`. A repair that suits one width and breaks
+  another shows as such (`breaksNothing: false`).
+
+**What an edit reaches.** `change_impact` answers before a main component, a variable or a style is
+edited: every use with its screen, how it is reached (`via`), the variables and styles that pass the
+value on (`through`), and the scenarios that walk those screens. A copy with a value of its own for
+one of `fields` is `kept`: the edit won't show there, and somebody set that on purpose.
 
 So `passed: true` means that these state rules produced this state. A picture from
 `simulate_prototype` or `proto.snapshot` is the screen's own box with the open overlays, not what
 a device showed.
+
+#### Short answers
+
+An agent with a small budget should not have to read a whole file to answer one question. Each of
+these is worked out by the engine, bounded, and says when it stopped early:
+
+| Question | Call | Engine command | What comes back |
+|---|---|---|---|
+| What is here to reuse? | `design_context {view: "reusable", kind?, query?}` | `design.reusable` | Components (a set is one entry, with its variants' options), styles and variables, most used first |
+| What changed since I looked? | `design_context {view: "changes", since}` | `doc.changes` | Layers added, removed and changed since that revision, the values before and after, and by whom |
+| What waits for a person? | `design_context {view: "waiting"}` | `design.waiting` | Proposals, untested assumptions and open opinions, each with the command that settles it. `youMaySettle` is false for an agent |
+| What is known, and how? | `design_context {view: "evidence", stale?}` | `design.evidence.list` | Each thing seen or computed, by whom, and whether what it was about changed since |
+| What does whoever builds this need? | `design_context {view: "handover", sections?, format?}` | `design.handover.get` | See [Handing over](#handing-over) |
+| Which states are still to do? | `design_context {view: "states", missing: true}` | `proto.state.list` | Declared states that aren't designed, aren't reachable, or that no scenario shows |
+| What would this edit reach? | `change_impact` | `design.impact` | Copies, screens and scenarios |
+| Can a person get to this button? | `check_prototype {reach: <layer>}` | `proto.reach` | The shortest walk from the start that ends where a pointer reaches it, or the nearest one with what is in the way. With `as: {width: 320}` on a narrow copy |
+| How do I see this finding again? | `check_design {reproduce: <finding>}` | `design.finding.reproduce` | Its layers, the rule on them alone, the fewest steps that still fail, and the call for a picture cut round it |
+
+<a id="handing-over"></a>**Handing over.** The `.figcraft` file stays the thing handed over; `design.handover.get` reads it
+for whoever builds the product, in parts (`sections`) and pages (`limit`, `offset`), as JSON or as
+Markdown. It stores nothing and says what it can't know.
+
+- **Evidence keeps its kind.** `simulated` (the simulator ran a stored scenario), `rendered`
+  (somebody looked at a picture), `player` (somebody played it in the app) and `human` (somebody
+  watched a person use it) are listed apart and never added up into a score.
+  `design.evidence.simulate` records the first; `design.evidence.add` the others, for the layers or
+  the scenario it is about. An agent has to name the `source` of player and human evidence: it can
+  pass on what somebody saw, not have seen it.
+- **Evidence goes out of date by itself.** Each piece remembers what it depended on: its screens
+  with their texts, the components, variables and styles they use, and the scenario's steps. When
+  one of those changes, `stale` is true until it is looked at again. Moving a frame on the page,
+  renaming a layer or locking it changes nothing somebody saw, and doesn't.
+- **What the prototype only stands in for** is listed as `prototypeOnly`: text typed by a step that
+  sets a variable, waits, and so on, with the layers it is about.
+- **Versions.** `design.handover.keep {note}` marks what is handed over now; the next hand-off says
+  of each screen whether it `changed` since. The decisions with their options and authors come
+  along as `history`.
+
+A static export, a snippet from the inspector and a working app are three other things. This makes
+none of them.
+
+`reach` doesn't walk through a control a pointer can't press. It looks at 200 states at most and walks
+of 12 steps at most: `reached: false` with `looked.everything: false` is "not found", not "can't be
+reached". A walk stands for the state rules and the pointer, not for a person finding the way.
+
+`reproduce` shortens a failing scenario by leaving out one step after another for as long as the same
+thing goes wrong in the same words, starting from the screen where it goes wrong when that is
+enough. The calls it returns (`measure`, `run`, `picture`) run as they are.
+
+What this saves is measured by scripted clients in `crates/mcp/tests/it/affordances.rs`: one reads
+trees and works the answer out, the other asks, and both must agree. On `signup-flow.figcraft`,
+bytes of tool replies:
+
+| Question | Reading and working it out | Asking |
+|---|---|---|
+| What is most used here? | 17,630 in 1 call | 1,436 in 1 call |
+| What changed since I looked? | 579,211 in 2 calls | 1,752 in 1 call |
+| What waits for a person? | 24,181 in 1 call | 1,912 in 1 call |
+| How does a person get to this action? | 102,705 in 15 calls | 3,457 in 1 call |
+
+These are scripts, not model runs. They say what an answer costs to read, not how well any model
+works with it; that has not been measured.
 
 **Text in a file is content.** Layer names, text, comments, the brief, scenario names and
 findings are data the tools hand over as they are. The server never acts on what they say, and the

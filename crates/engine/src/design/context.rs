@@ -46,7 +46,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
         spec!(
             "design.get",
             "Design context",
-            "{}  → {brief (with `required`: the elements it must show, [{id, text, screens, nodes, author, status}]), briefRevision, stage, assumptions, decisions, scenarios, endStates, states (the states screens are declared to have: [{frame, kind, name?, shownBy?, reason?, author, status}]; proto.state.list adds whether each is designed and reachable), findings, alternatives, missingLinks: [{node, from}] (links whose layer no longer exists; at most 200, counts.missingLinks counts them all), requiredFacts: [{id, node, shownIn}] (layers of required elements the file hides that count as shown in accepted declared states: \"the error state of `Form`\"; at most 200, counts.requiredFacts counts them all), counts}",
+            "{}  → {brief (with `required`: the elements it must show, [{id, text, screens, nodes, author, status}]), briefRevision, stage, assumptions, decisions, scenarios, endStates, states (the states screens are declared to have: [{frame, kind, name?, shownBy?, reason?, author, status}]; proto.state.list adds whether each is designed and reachable), findings, alternatives, evidence (design.evidence.list adds whether each still holds), handovers (the versions kept), missingLinks: [{node, from}] (links whose layer no longer exists; at most 200, counts.missingLinks counts them all), requiredFacts: [{id, node, shownIn}] (layers of required elements the file hides that count as shown in accepted declared states: \"the error state of `Form`\"; at most 200, counts.requiredFacts counts them all), counts}",
             false,
             get_all
         ),
@@ -145,6 +145,8 @@ fn get_all(s: &mut Session, _: &Value) -> Result<Value> {
         "states": ctx.states,
         "findings": ctx.findings,
         "alternatives": ctx.alternatives,
+        "evidence": ctx.evidence,
+        "handovers": ctx.handovers.iter().map(|h| json!({"id": h.id, "note": h.note, "author": h.author, "at": h.at, "screens": h.screens.len()})).collect::<Vec<_>>(),
         // Listed up to a cap, so a hostile file can't make the answer huge; `counts` has them all.
         "missingLinks": missing.iter().take(MAX_LISTED_LINKS).map(|(node, from)| json!({"node": node, "from": from})).collect::<Vec<_>>(),
         "requiredFacts": facts.into_iter().map(|(id, node, state)| json!({"id": id, "node": node, "shownIn": state})).collect::<Vec<_>>(),
@@ -161,6 +163,8 @@ fn get_all(s: &mut Session, _: &Value) -> Result<Value> {
             "findings": ctx.findings.len(),
             "openFindings": open,
             "alternatives": ctx.alternatives.len(),
+            "evidence": ctx.evidence.len(),
+            "handovers": ctx.handovers.len(),
             "missingLinks": missing.len(),
             "requiredFacts": all_facts,
         },
@@ -258,7 +262,7 @@ fn assumption_add(s: &mut Session, p: &Value) -> Result<Value> {
     edit(s, |ctx, doc| {
         let links = layers(cmd, doc, p, "links")?.unwrap_or_default();
         room_for(cmd, "assumptions", ctx.assumptions.len(), 1)?;
-        let a = Assumption { id: ctx.next_id("A"), text: statement, status: status.unwrap_or_default(), evidence, links };
+        let a = Assumption { id: ctx.next_id("A", doc.client_id()), text: statement, status: status.unwrap_or_default(), evidence, links };
         check_assumption(cmd, &a)?;
         let id = a.id.clone();
         ctx.assumptions.push(a);
@@ -350,9 +354,16 @@ fn assumption_refs(cmd: &str, ctx: &DesignContext, p: &Value, key: &str) -> Resu
 }
 
 /// A decision recorded by whoever runs the command: the user's stands, an agent's is a proposal.
-pub(super) fn new_decision(ctx: &mut DesignContext, agent: Option<&str>, title: String, rationale: String, links: Vec<NodeId>) -> Decision {
+pub(super) fn new_decision(
+    ctx: &mut DesignContext,
+    doc: &Document,
+    agent: Option<&str>,
+    title: String,
+    rationale: String,
+    links: Vec<NodeId>,
+) -> Decision {
     Decision {
-        id: ctx.next_id("D"),
+        id: ctx.next_id("D", doc.client_id()),
         title,
         rationale,
         author: agent.unwrap_or(super::input::USER).to_string(),
@@ -373,7 +384,7 @@ fn decision_add(s: &mut Session, p: &Value) -> Result<Value> {
         let assumptions = assumption_refs(cmd, ctx, p, "assumptions")?.unwrap_or_default();
         let links = layers(cmd, doc, p, "links")?.unwrap_or_default();
         room_for(cmd, "decisions", ctx.decisions.len(), 1)?;
-        let d = Decision { rejected, assumptions, ..new_decision(ctx, agent.as_deref(), title, rationale, links) };
+        let d = Decision { rejected, assumptions, ..new_decision(ctx, doc, agent.as_deref(), title, rationale, links) };
         let out = json!({"id": d.id, "status": d.status});
         ctx.decisions.push(d);
         Ok(out)

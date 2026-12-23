@@ -9,6 +9,33 @@ use super::{
 };
 use figcraft_doc::{HConstraint, VConstraint};
 
+/// What the Design context panel points at: the layer a click would choose for a scenario, or one
+/// that is out of a pointer's reach.
+fn pointed_out(app: &FigApp, painter: &egui::Painter, t: &Tokens, doc: &Document) {
+    out_of_reach(app, painter, t, doc);
+    if let Some(id) = crate::panels::design_context::steps::picked_over(app) {
+        draw_outline(app, painter, doc, id, stroke(t.accent, 2.0));
+    }
+}
+
+/// The layer the panel points out as out of a pointer's reach: hatched through whatever hides it,
+/// with that outlined and the point that was tried ringed.
+fn out_of_reach(app: &FigApp, painter: &egui::Painter, t: &Tokens, doc: &Document) {
+    let Some(p) = crate::panels::design_context::reach::pointed(app) else { return };
+    if let Some(q) = node_quad(app, doc, p.target) {
+        hatched(painter, &[q.to_vec()], t.danger);
+    }
+    if let Some(cover) = p.cover {
+        draw_outline(app, painter, doc, cover, stroke(t.danger, 1.5));
+    }
+    if let Some([x, y]) = p.point {
+        let at = doc.world_transform(p.target) * Point::new(x, y);
+        let c = app.to_screen(at.x, at.y);
+        painter.circle(c, 7.0, Color32::WHITE, stroke(t.danger, 2.5));
+        painter.circle_filled(c, 2.5, t.danger);
+    }
+}
+
 /// Everything drawn over the rendered page; returns the frame labels drawn (frame, corners on the
 /// page) for the engine to hit-test.
 pub(super) fn overlays(app: &FigApp, painter: &egui::Painter, t: &Tokens) -> Vec<(NodeId, [Point; 4])> {
@@ -56,6 +83,7 @@ pub(super) fn overlays(app: &FigApp, painter: &egui::Painter, t: &Tokens) -> Vec
         draw_outline(app, painter, &doc, h, stroke(outline_colour(&doc, h, accent(painter)), 1.5));
     }
     pick_outline(app, painter, &doc);
+    pointed_out(app, painter, t, &doc);
     // Inside a boolean group (an operand selected or in vector edit mode): every operand's outline,
     // so the shapes making the live result stay visible while one of them changes.
     let editing = ds.vector_edit.as_ref().map(|ve| ve.id);

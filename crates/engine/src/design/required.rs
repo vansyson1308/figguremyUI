@@ -96,7 +96,7 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
         let nodes = layers(cmd, doc, p, "nodes")?.unwrap_or_default();
         room_for(cmd, "required elements", ctx.brief.required.len(), 1)?;
         let r = RequiredElement {
-            id: ctx.next_id("R"),
+            id: ctx.next_id("R", doc.client_id()),
             text: words,
             screens: on,
             nodes,

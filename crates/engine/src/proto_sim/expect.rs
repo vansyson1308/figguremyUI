@@ -159,6 +159,8 @@ fn text(sim: &Sim, e: &TextExpect) -> Option<String> {
     let quoted = |s: &str| format!("{:?}", figcraft_format::clip(s, 200));
     let Some(n) = doc.node(e.node) else { return Some(format!("expected text on {layer}, but it doesn't exist")) };
     let Some(t) = n.kind.text() else { return Some(format!("expected text on {layer}, but it isn't a text layer")) };
+    // What the prototype says, when it is only shown otherwise.
+    let t = sim.design.node(e.node).and_then(|n| n.kind.text()).filter(|_| sim.dress.is_some()).unwrap_or(t);
     let reads = &t.characters;
     match (&e.equals, &e.contains) {
         (None, None) => Some(format!("expected text on {layer}, but neither `equals` nor `contains` says what")),

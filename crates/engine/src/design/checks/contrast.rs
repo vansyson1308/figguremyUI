@@ -24,6 +24,8 @@ use crate::check::Found;
 pub(super) const TEXT: &str = "contrast.text";
 pub(super) const UNMEASURED: &str = "contrast.unmeasured";
 
+/// How the evidence of a text whose contrast can no longer be measured begins.
+pub(super) const NOT_MEASURED: &str = "not measured, so not shown to pass";
 /// Why text with no font to lay it out with isn't measured.
 pub(super) const NO_FONT: &str = "no font to lay it out with";
 
@@ -81,6 +83,39 @@ impl Px {
     }
 }
 
+// What makes a contrast uncertain, as the evidence says it. [`reason`] reads them back.
+const IMAGE: &str = "an image fill";
+const GRADIENT: &str = "a gradient fill";
+const PATTERN: &str = "a pattern fill";
+const BLENDED: &str = "a fill with a blend mode";
+const UNEVEN: &str = "isn't one solid colour across it";
+const MASK: &str = "holds a mask";
+const FRONT: &str = "is in front of the text";
+const OWN: &str = "the text has";
+const STROKE: &str = "the text has no fill and is drawn by its stroke alone, which isn't measured";
+
+/// Why a contrast wasn't measured, from a finding's evidence: a code that stays the same whatever
+/// the layers are called. What none of them says is `background` (what is behind the text isn't
+/// one certain colour).
+pub(crate) fn reason(evidence: &str) -> &'static str {
+    // A layer's name stands in backticks and may say anything: what follows it is the rule's own.
+    let said = evidence.rsplit('`').next().unwrap_or(evidence);
+    if said.contains(OWN) && [IMAGE, GRADIENT, PATTERN].iter().any(|fill| said.contains(fill)) {
+        return "textFill";
+    }
+    let codes = [
+        (IMAGE, "image"),
+        (GRADIENT, "gradient"),
+        (PATTERN, "pattern"),
+        ("blend mode", "blend"),
+        (MASK, "mask"),
+        (FRONT, "inFront"),
+        (STROKE, "stroke"),
+        (NO_FONT, "noFont"),
+    ];
+    codes.into_iter().find(|(words, _)| said.contains(words)).map_or("background", |(_, code)| code)
+}
+
 /// What `fills` paint together, the first at the bottom; an error says what can't be measured.
 fn flat(fills: &[Paint]) -> Result<Px, &'static str> {
     if fills.len() > MAX_FILLS {
@@ -88,9 +123,14 @@ fn flat(fills: &[Paint]) -> Result<Px, &'static str> {
     }
     let mut px = Px::CLEAR;
     for p in fills.iter().filter(|p| p.visible && p.opacity > 0.0) {
-        let PaintKind::Solid { color } = &p.kind else { return Err("a gradient, image or pattern fill") };
+        let color = match &p.kind {
+            PaintKind::Solid { color } => color,
+            PaintKind::Image(_) => return Err(IMAGE),
+            PaintKind::Pattern(_) => return Err(PATTERN),
+            PaintKind::Gradient(_) => return Err(GRADIENT),
+        };
         if !matches!(p.blend, BlendMode::Normal | BlendMode::PassThrough) {
-            return Err("a fill with a blend mode");
+            return Err(BLENDED);
         }
         px = Px::of(*color, f64::from(p.opacity)).over(px);
     }
@@ -174,7 +214,10 @@ fn behind_child(doc: &Document, c: &Node, child: NodeId, area: Rect) -> Result<P
         }
         match flat_backdrop(doc, sn, area) {
             Some(layer) => px = layer.over(px),
-            None => return Err(format!("{} is behind the text and isn't one solid colour across it", named(doc, s))),
+            None => {
+                let why = flat(&sn.fills).err().map_or(UNEVEN.to_string(), |fill| format!("has {fill}"));
+                return Err(format!("{} is behind the text and {why}", named(doc, s)));
+            }
         }
     }
     Ok(px)
@@ -201,7 +244,7 @@ fn backdrop(doc: &Document, id: NodeId, area: Rect) -> Result<Option<Backdrop>, 
             return Err(format!("{} holds more layers than are looked at", named(doc, a)));
         }
         if c.children.iter().any(|k| doc.node(*k).is_some_and(|kn| kn.is_mask && kn.visible)) {
-            return Err(format!("{} holds a mask", named(doc, a)));
+            return Err(format!("{} {MASK}", named(doc, a)));
         }
         if !c.is_page() && !plain_blend(c) {
             return Err(format!("{} has a blend mode", named(doc, a)));
@@ -209,7 +252,7 @@ fn backdrop(doc: &Document, id: NodeId, area: Rect) -> Result<Option<Backdrop>, 
         let behind = if covered { None } else { Some(behind_child(doc, c, child, area)?) };
         covered = covered || behind.is_some_and(|b| b.alpha() >= OPAQUE);
         if let Some(front) = in_front(doc, c, child, area) {
-            return Err(format!("{} is in front of the text", named(doc, front)));
+            return Err(format!("{} {FRONT}", named(doc, front)));
         }
         let behind = behind.unwrap_or(Px::CLEAR);
         if c.is_page() {
@@ -331,7 +374,7 @@ fn read(doc: &Document, n: &Node) -> Option<Reading> {
                 continue;
             }
             Err(why) => {
-                unsure = Some(format!("the text has {why}"));
+                unsure = Some(format!("{OWN} {why}"));
                 continue;
             }
         };
@@ -352,9 +395,7 @@ fn read(doc: &Document, n: &Node) -> Option<Reading> {
         (None, Some(why)) => Reading::Unmeasured(why),
         // Text without a fill that a stroke draws all the same is there to be read, and nothing
         // of it was measured: that isn't a pass.
-        (None, None) if !measured && unfilled && n.has_visible_stroke() => {
-            Reading::Unmeasured("the text has no fill and is drawn by its stroke alone, which isn't measured".into())
-        }
+        (None, None) if !measured && unfilled && n.has_visible_stroke() => Reading::Unmeasured(STROKE.into()),
         (None, None) => Reading::Passes,
     })
 }
@@ -417,7 +458,7 @@ pub(super) fn no_longer_measured(doc: &Document, scope: &[NodeId]) -> Vec<Found>
             nodes: vec![id],
             subject: String::new(),
             message: format!("The contrast of text {} can no longer be measured", named(doc, id)),
-            evidence: format!("not measured, so not shown to pass: {why}"),
+            evidence: format!("{NOT_MEASURED}: {why}"),
             suggestion: "put a solid fill behind the text and measure again, or have a person check it by eye and accept the finding".into(),
         })
     };

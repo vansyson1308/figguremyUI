@@ -49,7 +49,7 @@ pub(super) fn specs() -> Vec<CommandSpec> {
         spec!(
             "design.check",
             "Check design",
-            "{scope?: [layer ids] (each with everything inside it; default: the current page: its top-level frames for the rules that measure layers, and for the flow.* and scenario.* rules everything proto.check reports for the page, also what is about the page itself or a layer outside every frame), rules?: [rule ids] (run exactly these; default: the rules the file's stage calls for, see design.stage.set and design.check.rules)}  measures the file; hidden layers are skipped; nothing is stored. With `scope`, a flow or scenario finding is kept when a layer it names is in scope, and one about a page as a whole when the scope holds that page or one of its top-level frames → {findings: [{rule, severity, nodes, subject? (what it is about when that isn't the layers: scenario:S1, overlay:12, page:1…), message, evidence, suggestion, kind: \"check\"}] (by severity, rule, layer), summary: {total, bySeverity: {blocker, major, minor, note}, byRule}, rules: [{id, about}] (the rules that ran), skipped: [{id, reason}] (the rules that didn't), stage, warnings: [what the whole run can't see, said once: e.g. a session with no fonts at all, where no text is measured]}",
+            "{scope?: [layer ids] (each with everything inside it; default: the current page: its top-level frames for the rules that measure layers, and for the flow.* and scenario.* rules everything proto.check reports for the page, also what is about the page itself or a layer outside every frame), rules?: [rule ids] (run exactly these; default: the rules the file's stage calls for, see design.stage.set and design.check.rules)}  measures the file; hidden layers are skipped; nothing is stored. With `scope`, a flow or scenario finding is kept when a layer it names is in scope, and one about a page as a whole when the scope holds that page or one of its top-level frames → {findings: [{rule, severity, nodes, subject? (what it is about when that isn't the layers: scenario:S1, overlay:12, page:1…), message, evidence, suggestion, reason? (contrast.unmeasured: why, as a code: image, gradient, pattern, blend, mask, inFront, stroke, textFill, background or noFont), kind: \"check\"}] (by severity, rule, layer), summary: {total, bySeverity: {blocker, major, minor, note}, byRule}, rules: [{id, about}] (the rules that ran), skipped: [{id, reason}] (the rules that didn't), stage, warnings: [what the whole run can't see, said once: e.g. a session with no fonts at all, where no text is measured]}",
             false,
             check
         ),
@@ -154,6 +154,9 @@ fn found_json(f: &Found) -> Value {
     if let (Some(o), false) = (v.as_object_mut(), f.subject.is_empty()) {
         o.insert("subject".into(), json!(f.subject));
     }
+    if let (Some(o), Some(reason)) = (v.as_object_mut(), crate::check::reason(f.rule, &f.evidence)) {
+        o.insert("reason".into(), json!(reason));
+    }
     v
 }
 
@@ -216,7 +219,7 @@ fn record(s: &mut Session, p: &Value) -> Result<Value> {
                 Some(_) => {}
                 None if ctx.findings.len() >= MAX_ENTRIES => truncated += 1,
                 None => {
-                    let id = ctx.next_id("F");
+                    let id = ctx.next_id("F", doc.client_id());
                     ctx.findings.push(Finding {
                         id: id.clone(),
                         kind: FindingKind::Check,
@@ -289,7 +292,7 @@ fn add(s: &mut Session, p: &Value) -> Result<Value> {
     edit(s, |ctx, doc| {
         let nodes = layers(cmd, doc, p, "nodes")?.unwrap_or_default();
         room_for(cmd, "findings", ctx.findings.len(), 1)?;
-        let id = ctx.next_id("F");
+        let id = ctx.next_id("F", doc.client_id());
         ctx.findings.push(Finding {
             id: id.clone(),
             kind,
@@ -448,7 +451,7 @@ fn remove(s: &mut Session, p: &Value) -> Result<Value> {
 }
 
 /// What running a stored check's rule again gave.
-enum Rerun {
+pub(super) enum Again {
     Passed(String),
     /// Still there: what is measured now, and the subject the result names when the stored
     /// finding (from before subjects existed) has none yet.
@@ -460,20 +463,20 @@ enum Rerun {
 /// Run the rule of stored check `f` again where it would report the finding again: on the
 /// finding's layers, or for a finding with a subject on the page that subject is on (see
 /// [`subject_where`]; `page`, the session's, when the subject isn't a place).
-fn rerun(facts: &Facts<'_>, page: NodeId, f: &Finding) -> Rerun {
+pub(super) fn again(facts: &Facts<'_>, page: NodeId, f: &Finding) -> Again {
     let doc = facts.doc;
     let live: Vec<NodeId> = f.nodes.iter().copied().filter(|n| doc.contains(*n)).collect();
     let legacy = f.subject.is_empty();
     let (pages, layers): (Vec<NodeId>, &[NodeId]) = if legacy {
         // The layers are what the finding is about.
         if !f.nodes.is_empty() && live.is_empty() {
-            return Rerun::Passed("the layer no longer exists".into());
+            return Again::Passed("the layer no longer exists".into());
         }
         (vec![live.first().and_then(|n| doc.page_of(*n)).unwrap_or(page)], &live)
     } else {
         match subject_where(doc, &f.subject) {
             Where::Page(on) => (vec![on], &[]),
-            Where::Gone(why) => return Rerun::Passed(why),
+            Where::Gone(why) => return Again::Passed(why),
             Where::EveryPage => (doc.pages.clone(), &[]),
             Where::Anywhere => (vec![page], &[]),
         }
@@ -487,12 +490,12 @@ fn rerun(facts: &Facts<'_>, page: NodeId, f: &Finding) -> Rerun {
             || (legacy && r.subject.starts_with("page:"))
     };
     for on in pages {
-        let Some((found, unsettled)) = run_rule(facts, &f.rule, Scope { page: on, layers }) else { return Rerun::NoRule };
+        let Some((found, unsettled)) = run_rule(facts, &f.rule, Scope { page: on, layers }) else { return Again::NoRule };
         if let Some(r) = found.iter().chain(&unsettled).find(|r| same(r)) {
-            return Rerun::Failed(r.evidence.clone(), (legacy && !r.subject.is_empty()).then(|| r.subject.clone()));
+            return Again::Failed(r.evidence.clone(), (legacy && !r.subject.is_empty()).then(|| r.subject.clone()));
         }
     }
-    Rerun::Passed(format!("`{}` no longer reports it", f.rule))
+    Again::Passed(format!("`{}` no longer reports it", f.rule))
 }
 
 fn recheck(s: &mut Session, p: &Value) -> Result<Value> {
@@ -515,16 +518,16 @@ fn recheck(s: &mut Session, p: &Value) -> Result<Value> {
             None => f.kind == FindingKind::Check && f.status != FindingStatus::Accepted,
         };
         for f in ctx.findings.iter_mut().filter(|f| wanted(f)) {
-            let (passed, detail) = match rerun(&facts, page, f) {
-                Rerun::Passed(detail) => (true, detail),
-                Rerun::Failed(detail, subject) => {
+            let (passed, detail) = match again(&facts, page, f) {
+                Again::Passed(detail) => (true, detail),
+                Again::Failed(detail, subject) => {
                     if let Some(subject) = subject {
                         f.subject = subject;
                     }
                     (false, detail)
                 }
-                Rerun::NoRule if only.is_some() => return Err(bad(cmd, format!("`id`: {}'s rule `{}` isn't one this version checks", f.id, f.rule))),
-                Rerun::NoRule => {
+                Again::NoRule if only.is_some() => return Err(bad(cmd, format!("`id`: {}'s rule `{}` isn't one this version checks", f.id, f.rule))),
+                Again::NoRule => {
                     results.push(json!({"id": f.id, "passed": null, "detail": format!("rule `{}` isn't one this version checks: not re-run", f.rule), "status": f.status}));
                     continue;
                 }

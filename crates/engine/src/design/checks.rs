@@ -102,6 +102,11 @@ fn external_rules() -> Vec<Rule> {
     crate::proto_verify::rules()
 }
 
+/// [`crate::check::reason`].
+pub(crate) fn unmeasured_reason(rule: &str, evidence: &str) -> Option<&'static str> {
+    (rule == contrast::UNMEASURED || evidence.starts_with(contrast::NOT_MEASURED)).then(|| contrast::reason(evidence))
+}
+
 /// The earliest stage at which rule `rule_id` runs unless it is asked for by name. While a design
 /// is still being explored only what would break the file is worth reporting; a rule this table
 /// doesn't know (another module's) runs from `converging`.
@@ -204,15 +209,24 @@ pub(super) fn same_problem(f: &Finding, found: &Found) -> bool {
     }
 }
 
+/// What the rules that measure a layout find under `roots`, at whatever stage the file is.
+pub(crate) fn measured(doc: &Document, roots: &[NodeId]) -> Vec<Found> {
+    let mut out = clipping::text(doc, roots);
+    out.extend(clipping::no_font(doc, roots));
+    out.extend(clipping::content(doc, roots));
+    out.extend(target::small(doc, roots));
+    out
+}
+
 /// Whether layer `id` shows: it and everything around it is visible.
-fn shows(doc: &Document, id: NodeId) -> bool {
+pub(super) fn shows(doc: &Document, id: NodeId) -> bool {
     let visible = |i: NodeId| doc.node(i).is_some_and(|n| n.visible);
     visible(id) && doc.ancestors(id).into_iter().all(|a| visible(a) && !doc.node(a).is_some_and(figcraft_doc::Node::hides_contents))
 }
 
 /// The layers of `scope` that show, each with everything showing inside it, in layer order and
 /// once each (pages themselves aren't layers).
-fn shown_layers(doc: &Document, scope: &[NodeId]) -> Vec<NodeId> {
+pub(crate) fn shown_layers(doc: &Document, scope: &[NodeId]) -> Vec<NodeId> {
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
     for root in scope.iter().copied().filter(|r| shows(doc, *r)) {

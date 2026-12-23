@@ -8,7 +8,7 @@ use std::collections::VecDeque;
 
 use figcraft_doc::Document;
 
-use crate::change::{Change, Target};
+use crate::change::{Change, DocProp, Target};
 use crate::history::Touches;
 use crate::message::{self, Accepted, ClientMsg, Hello, ServerMsg};
 use crate::{BatchKind, Client, Error, Limits, Outgoing, Recompute, Replica, Server};
@@ -334,7 +334,7 @@ impl Sim {
             let out = self.server.receive(id, msg);
             for o in &out {
                 if let Outgoing::All(ServerMsg::Changes(acc)) = o {
-                    self.record(acc, travel);
+                    self.record(acc, travel.filter(|_| acc.author == id));
                 }
             }
             self.route(out)?;
@@ -405,6 +405,8 @@ impl Sim {
                     }
                 }
                 Change::Create { .. } => {}
+                // Many entries in one value: undo takes its own out and leaves the others' (`design`).
+                Change::SetDoc { prop: DocProp::Design, .. } => {}
                 other => {
                     let written = match other {
                         Change::Set { value, .. } | Change::SetDoc { value, .. } | Change::Put { value, .. } => Some(value),

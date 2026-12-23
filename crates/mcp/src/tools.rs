@@ -86,6 +86,12 @@ fn int(desc: &str) -> Value {
 fn string(desc: &str) -> Value {
     json!({"type": "string", "description": desc})
 }
+
+/// The screen a hit test looks at.
+fn viewport_schema() -> Value {
+    json!({"type": "object", "description": "With hitTest: the size of the screen that shows the prototype, {width, height} in whole page units (default: the page's prototype device, else the frame's own size). A smaller one shows what falls off a small phone", "properties": {"width": {"type": "number"}, "height": {"type": "number"}}, "required": ["width", "height"]})
+}
+
 fn boolean(desc: &str) -> Value {
     json!({"type": "boolean", "description": desc})
 }
@@ -122,10 +128,21 @@ fn tool(name: &str, title: &str, desc: &str, schema: Value, read_only: bool) -> 
     })
 }
 
+/// The views of `design_context`: each with the command that answers it.
+const CONTEXT_VIEWS: [(&str, &str); 6] = [
+    ("waiting", "design.waiting"),
+    ("reusable", "design.reusable"),
+    ("changes", "doc.changes"),
+    ("states", "proto.state.list"),
+    ("evidence", "design.evidence.list"),
+    ("handover", "design.handover.get"),
+];
+
 /// Tool names, in `tools/list` order.
 pub const TOOL_NAMES: &[&str] = &[
     "get_capabilities",
     "use_document",
+    "get_guide",
     "list_commands",
     "run_command",
     "batch",
@@ -141,6 +158,8 @@ pub const TOOL_NAMES: &[&str] = &[
     "check_prototype",
     "simulate_prototype",
     "run_scenarios",
+    "stress_prototype",
+    "change_impact",
     "open_file",
     "save_file",
     "undo",
@@ -168,6 +187,8 @@ const DOCUMENT_TOOLS: &[&str] = &[
     "check_prototype",
     "simulate_prototype",
     "run_scenarios",
+    "stress_prototype",
+    "change_impact",
     "save_file",
     "undo",
     "redo",
@@ -231,6 +252,19 @@ fn tools() -> Vec<Value> {
                 &["document"],
             ),
             false,
+        ),
+        tool(
+            "get_guide",
+            "Working methods",
+            "The working methods of this server, for a client that doesn't show MCP prompts (they are the same texts as prompts/get). Without `name`: the list, each with what it is for and its arguments. With `name`: that one in full, to follow step by step: design_from_brief, explore_alternatives, verify_prototype, critique_and_fix, hand_over and others.",
+            obj(
+                json!({
+                    "name": string("The guide, e.g. \"critique_and_fix\""),
+                    "arguments": {"type": "object", "description": "Its arguments, as the list names them (text)", "additionalProperties": true},
+                }),
+                &[],
+            ),
+            true,
         ),
         tool(
             "list_commands",
@@ -388,8 +422,24 @@ fn tools() -> Vec<Value> {
         tool(
             "design_context",
             "Design context",
-            "Why the working document is the way it is, as JSON (engine `design.get`). `brief`: who it is for, who asks for it, what they need to get done, where, within which limits and how success would be noticed; every field is optional and none is ever final. `stage`: exploring | converging | ready, which decides the check rules that run. `assumptions`: what the design takes to be true without knowing; each stays `untested` until a person records evidence. `decisions`: a choice and its reasons; `proposed` when an agent recorded it, `accepted` only by a person. `scenarios`: stored walks through the prototype with what must hold along the way, each with its author (run them with run_scenarios). `endStates`: frames where a flow may end on purpose; one an agent declared is `proposed` and counts only once a person accepts it. `findings`: problems on record; kind `check` was measured by a rule and is settled by running the rule again, `judgement` is somebody's opinion and `feedback` is what a person said, and those two are settled only by a person; `source` says whose it is and `recordedBy` who wrote it down when that is somebody else. `alternatives`: sets of variants kept beside their source, their constraints stated first; a person chooses, and an agent's choice is a proposal. The brief's `required`: what the design must show (consent, permissions, prices, legal text), each with the screens it must be on and the layers that are it; context.requiredMissing looks for them. `states`: the states screens are declared to have where time passes (firstUse, empty, loading, error, returning, success, other), each with what shows it (`shownBy`); run_command proto.state.list says which are designed and reachable and which scenarios show them. `missingLinks`: records that point at layers which no longer exist. Read it before designing and before reporting. Change it with run_command: design.brief.set, design.required.add, design.required.set, design.stage.set, design.assumption.add, design.decision.add, design.finding.add, design.finding.address, design.finding.recheck, design.alternative.create, design.alternative.update, design.alternative.compare, proto.scenario.add, proto.scenario.set, proto.endState.set, proto.state.set (list_commands {filter: \"design.\"} and {filter: \"proto.\"} give the parameters). What an agent records is a proposal: the engine refuses an agent that accepts its own decision, end state, declared state, required element or choice, marks an assumption supported or refuted, accepts, verifies or removes what a person must settle, or changes what a person wrote or settled (a person's scenario, an assumption a person gave evidence for, a finding a person accepted or verified).",
-            empty(),
+            "Why the working document is the way it is, as JSON (engine `design.get`). `brief`: who it is for, who asks for it, what they need to get done, where, within which limits and how success would be noticed; every field is optional and none is ever final. `stage`: exploring | converging | ready, which decides the check rules that run. `assumptions`: what the design takes to be true without knowing; each stays `untested` until a person records evidence. `decisions`: a choice and its reasons; `proposed` when an agent recorded it, `accepted` only by a person. `scenarios`: stored walks through the prototype with what must hold along the way, each with its author (run them with run_scenarios). `endStates`: frames where a flow may end on purpose; one an agent declared is `proposed` and counts only once a person accepts it. `findings`: problems on record; kind `check` was measured by a rule and is settled by running the rule again, `judgement` is somebody's opinion and `feedback` is what a person said, and those two are settled only by a person; `source` says whose it is and `recordedBy` who wrote it down when that is somebody else. `alternatives`: sets of variants kept beside their source, their constraints stated first; a person chooses, and an agent's choice is a proposal. The brief's `required`: what the design must show (consent, permissions, prices, legal text), each with the screens it must be on and the layers that are it; context.requiredMissing looks for them. `states`: the states screens are declared to have where time passes (firstUse, empty, loading, error, returning, success, other), each with what shows it (`shownBy`); run_command proto.state.list says which are designed and reachable and which scenarios show them. `missingLinks`: records that point at layers which no longer exist. Read it before designing and before reporting. Change it with run_command: design.brief.set, design.required.add, design.required.set, design.stage.set, design.assumption.add, design.decision.add, design.finding.add, design.finding.address, design.finding.recheck, design.alternative.create, design.alternative.update, design.alternative.compare, proto.scenario.add, proto.scenario.set, proto.endState.set, proto.state.set (list_commands {filter: \"design.\"} and {filter: \"proto.\"} give the parameters). What an agent records is a proposal: the engine refuses an agent that accepts its own decision, end state, declared state, required element or choice, marks an assumption supported or refuted, accepts, verifies or removes what a person must settle, or changes what a person wrote or settled (a person's scenario, an assumption a person gave evidence for, a finding a person accepted or verified). On a big file ask for a part with `view` instead of all of it.",
+            obj(
+                json!({
+                    "view": {"type": "string", "enum": CONTEXT_VIEWS.iter().map(|(v, _)| *v).collect::<Vec<_>>(), "description": "One question, answered short, in pages: waiting (what only a person can settle: proposals, untested assumptions, open opinions; engine design.waiting) | reusable (the components, styles and variables here and how much each is used: look before making another; design.reusable) | changes (which layers and properties changed since revision `since`, by whom, with the values before and after; doc.changes) | states (which declared states of the screens are designed, reachable and shown by a scenario; proto.state.list) | evidence (what is known about the design: simulated, seen in a picture, played, or a person watched, each `stale` once what it is about has changed; design.evidence.list) | handover (the design for whoever builds it: screens, states, components, tokens, what is only in the prototype, what is open; design.handover.get). Default: the whole context"},
+                    "since": int("With view changes: the revision you last saw (every result names one)"),
+                    "frame": id_schema("With view states: only this screen's"),
+                    "missing": boolean("With view states: only those still to do (default false)"),
+                    "others": boolean("With view changes: leave out layers only you changed (default false)"),
+                    "kind": string("With view waiting: choice | decision | required | state | endState | assumption | review. With view reusable: component | style | variable"),
+                    "query": string("With view reusable: part of a name"),
+                    "stale": boolean("With view evidence: true for what no longer holds, false for what does (default: both)"),
+                    "sections": {"type": "array", "items": {"type": "string"}, "description": "With view handover: only these: task, entryPoints, screens, components, tokens, prototypeOnly, scenarios, evidence, checks, open, limits, history"},
+                    "format": string("With view handover: json (default) or markdown (a document to read)"),
+                    "limit": int("With `view`: entries in one answer (at most 200; screens, with view handover, at most 100)"),
+                    "offset": int("With `view`: entries to skip (`nextOffset` of the answer before)"),
+                }),
+                &[],
+            ),
             true,
         ),
         tool(
@@ -401,6 +451,7 @@ fn tools() -> Vec<Value> {
                     "scope": ids_schema("Layers to check, each with everything inside it (default: the current page's top-level frames)"),
                     "rules": {"type": "array", "items": {"type": "string"}, "description": "Run exactly these rule ids, whatever the stage (the ids get_capabilities lists under `checks`; run_command design.check.rules says what each measures)"},
                     "record": boolean("Also store the findings in the document (default false: nothing is stored)"),
+                    "reproduce": string("A stored finding's id (\"F1\"): check nothing else, and answer the least it takes to see that one again (engine `design.finding.reproduce`): its layers, the rule on them alone, the fewest steps that still fail, and the call for a picture cut round it. Start a repair from this, not from the whole file"),
                 }),
                 &[],
             ),
@@ -410,14 +461,25 @@ fn tools() -> Vec<Value> {
             "check_prototype",
             "Check prototype flow",
             "Facts about a page's prototype as a graph, without playing or changing anything (engine `proto.check`). `prototyped`: whether the page is a prototype at all (it has a flow start, or a screen that leads somewhere). `starts`: the flow starts and the frames that interactions on other pages navigate to (`source`: flow | otherPage), or the first frame when there is neither (firstFrame). `screens`: each top-level frame with `reachable`, `endState`, `deadEnd`, whether it is a `component`, and its outgoing interactions `out` (from which layer, on which trigger, doing what, to where). `problems` ([{rule, severity, nodes, subject?, message, evidence, suggestion}]): an action whose target is missing, a screen with no way out that is not an accepted end, an overlay that cannot be closed, frames no start reaches, stored scenarios that fail and screens no scenario visits. `states`: the states declared for the page's screens, each with `designed`, `reachable`, `reachedBy` (flow | scenario) and `coveredBy` (the scenarios that show it). Every interaction counts as a possible step, so `reachable` means some interaction leads there, not that a person will find it. `ok` says only that these rules found no blocker and no major problem. Run it after wiring or changing interactions and after deleting frames, then run_scenarios. A screen a flow is meant to end on is declared with run_command proto.endState.set {id, reason}. From an agent that is a proposal and needs its reason: the screen stays a dead end (`endStateProposedBy` names the agent) until a person accepts it.",
-            obj(json!({"page": id_schema("The page to check: its id (default: the current page)")}), &[]),
+            obj(
+                json!({
+                    "page": id_schema("The page to check: its id (default: the current page)"),
+                    "reach": id_schema("Ask instead whether a person can get to this layer and use it (engine `proto.reach`): the shortest walk from the start that ends where a pointer reaches it, leaving out moves a pointer can't make, or the nearest one with what is in the way. `everything` false under `looked` means it stopped before trying everything, so `reached: false` is no proof"),
+                    "gesture": string("With `reach`: click (default), hover, press, mouseEnter, mouseLeave, mouseDown or mouseUp"),
+                    "start": id_schema("With `reach`: the frame to start on (default: the first flow)"),
+                    "as": {"type": "object", "description": "With `reach`: at another width or with other texts, on a copy: {width?, text?: long | enlarged | …}, a cell of stress_prototype", "properties": {"width": {}, "text": {}}},
+                    "viewport": viewport_schema(),
+                    "maxSteps": int("With `reach`: the longest walk to try, 0 to 12 (default 6)"),
+                }),
+                &[],
+            ),
             true,
         ),
         tool(
             "simulate_prototype",
             "Simulate prototype",
             &with_known_differences(
-                "Play steps on the prototype without a window and report the state they lead to (engine `proto.simulate`). It works headless and attached, on a copy: the document never changes. `steps` are what a viewer does, in order: {\"click\": <layer id>} (also hover, press, drag, mouseEnter, mouseLeave, mouseDown, mouseUp), {\"key\": \"Enter\"}, {\"type\": \"wait\"} (the pending after-delay interactions fire), {\"type\": \"clickOutside\"} (outside the top overlay) and {\"type\": \"setVariable\", \"variable\": <name>, \"value\": <value>} (stands in for input a prototype cannot take, such as typing); each may carry `expect` and a `note`. `expect`, on a step or at the top for the end, is {screen?, overlays? [ids, bottom first], variables? {name: value}, variants? [{instance, variant}], visible? [ids], hidden? [ids], text? [{node, equals | contains}], endState?}. Returns {passed, simulated: true, notModelled, knownDifferences, start, state: {screen, screenName, overlays, history, variables, modes, variants, endState}, steps: [{index, action, fired, effects, problem?, failures, state}], failures, failedStep?, stepsTaken, screens (the screens gone through, each once, in order), screenCount}. A step fails when its layer is not on what shows (the top overlay if one is open, else the screen), when a gesture or key sets nothing off, when an action cannot run, or when its `expect` does not hold; the run stops there unless `stopOnFailure` is false. With `image: true` a PNG of the final state follows the JSON as image content (the screen with its open overlays; engine `proto.snapshot`), and the JSON gains `image` {width, height, scale}. What the simulator does not model, as every result lists under `notModelled`: {NOT_MODELLED}. Where the simulator and the app's player still differ, as every result lists under `knownDifferences`: {KNOWN} So `passed` means that these state rules produced this state. It does not mean a person used it, could find the control, or saw it on a device. Keep a walk worth keeping with run_command proto.scenario.add {name, start, steps, expect, purpose}.",
+                "Play steps on the prototype without a window and report the state they lead to (engine `proto.simulate`). It works headless and attached, on a copy: the document never changes. `steps` are what a viewer does, in order: {\"click\": <layer id>} (also hover, press, drag, mouseEnter, mouseLeave, mouseDown, mouseUp), {\"key\": \"Enter\"}, {\"type\": \"wait\"} (the pending after-delay interactions fire), {\"type\": \"clickOutside\"} (outside the top overlay) and {\"type\": \"setVariable\", \"variable\": <name>, \"value\": <value>} (stands in for input a prototype cannot take, such as typing); each may carry `expect` and a `note`. `expect`, on a step or at the top for the end, is {screen?, overlays? [ids, bottom first], variables? {name: value}, variants? [{instance, variant}], visible? [ids], hidden? [ids], text? [{node, equals | contains}], endState?}. Returns {passed, simulated: true, notModelled, knownDifferences, start, state: {screen, screenName, overlays, history, variables, modes, variants, endState}, steps: [{index, action, fired, effects, problem?, failures, state}], failures, failedStep?, stepsTaken, screens (the screens gone through, each once, in order), screenCount}. A step fails when its layer is not on what shows (the top overlay if one is open, else the screen), when a gesture or key sets nothing off, when an action cannot run, or when its `expect` does not hold; the run stops there unless `stopOnFailure` is false. With `image: true` a PNG of the final state follows the JSON as image content (the screen with its open overlays; engine `proto.snapshot`), and the JSON gains `image` {width, height, scale}. What the simulator does not model, as every result lists under `notModelled`: {NOT_MODELLED}. Where the simulator and the app's player still differ, as every result lists under `knownDifferences`: {KNOWN} So `passed` means that these state rules produced this state. It does not mean a person used it, could find the control, or saw it on a device. With `hitTest: true` every step made with the pointer also says, under `hit`, whether a pointer over its layer would reach it in the state before the step, by the player's own rules: verdict (verified | contradicted | inconclusive | unsupported), reason, blockers (what takes the input instead), the point tested, how much of the layer is reached; the counts are under `hitTest`, and `passed` stays about the state rules. A contradicted step is a control a person can't use although the step passes: move or remove what covers it, or, when an open dialog covers it on purpose, change the step. No pointer event is sent. One layer or one point: run_command proto.hitTest {target, at?, start?, steps?, viewport?}. Keep a walk worth keeping with run_command proto.scenario.add {name, start, steps, expect, purpose}.",
             ),
             obj(
                 json!({
@@ -425,6 +487,8 @@ fn tools() -> Vec<Value> {
                     "steps": {"type": "array", "description": "What the viewer does, in order (at most 500 steps); [] reports the start screen as it opens", "items": {"type": "object", "description": "One step: {\"click\": <layer id>} (or hover, press, drag, mouseEnter, mouseLeave, mouseDown, mouseUp), {\"key\": \"Enter\"}, {\"type\": \"wait\"}, {\"type\": \"clickOutside\"} or {\"type\": \"setVariable\", \"variable\": <name>, \"value\": <value>}; optionally with `expect` (what must hold right after it) and `note`"}},
                     "expect": {"type": "object", "description": "What must hold after the last step: {screen?, overlays?, variables?, variants?, visible?, hidden?, text?, endState?}"},
                     "stopOnFailure": boolean("Stop at the first step that fails (default true)"),
+                    "hitTest": boolean("Also say of every step made with the pointer whether a pointer would reach its layer (default false)"),
+                    "viewport": viewport_schema(),
                     "image": boolean("Also return a PNG of the final state as image content (default false)"),
                     "scale": num("Pixels per page unit for the image, 0.1 to 4 (default 1; lowered so that the larger side is at most 4096 pixels)"),
                 }),
@@ -436,9 +500,50 @@ fn tools() -> Vec<Value> {
             "run_scenarios",
             "Run scenarios",
             &with_known_differences(
-                "Run the scenarios stored in the document (engine `proto.scenario.run`): each is a named walk through the prototype with what must hold along the way, played on a copy by the same simulator as simulate_prototype and stopping at its first failing step. `id` runs one (\"S1\"); without it all of them run. Returns {passed, simulated: true, notModelled, knownDifferences, total, failed, results: [{id, name, passed, failedStep?, failures, steps, stepsTaken, screens, screenCount}]}: steps and screens to the goal are facts to report, before and after a change and side by side for alternatives (design.alternative.compare gives them per member), never a grade. Report a failed scenario as failed, and when `total` is 0 say that nothing was run: an empty run is not a pass. Never rewrite a scenario so that it passes; fix the prototype, or leave it failing. Scenarios are stored with run_command proto.scenario.add {name, start, steps, expect, purpose}, changed with proto.scenario.set and listed with proto.scenario.list (or design_context); an agent changes and removes only the scenarios it wrote. The simulator's limits apply, and every result lists them (`notModelled`): no animation or timing, no scroll position, no drag direction, no device frame or responsive resizing, no pointer hit-testing, one trigger per gesture step, none of the player's own keys, no widgets. Where it and the app's player still differ (`knownDifferences`): {KNOWN}",
+                "Run the scenarios stored in the document (engine `proto.scenario.run`): each is a named walk through the prototype with what must hold along the way, played on a copy by the same simulator as simulate_prototype and stopping at its first failing step. `id` runs one (\"S1\"); without it all of them run. Returns {passed, simulated: true, notModelled, knownDifferences, total, failed, results: [{id, name, passed, failedStep?, failures, steps, stepsTaken, screens, screenCount}]}: steps and screens to the goal are facts to report, before and after a change and side by side for alternatives (design.alternative.compare gives them per member), never a grade. Report a failed scenario as failed, and when `total` is 0 say that nothing was run: an empty run is not a pass. Never rewrite a scenario so that it passes; fix the prototype, or leave it failing. Scenarios are stored with run_command proto.scenario.add {name, start, steps, expect, purpose}, changed one step at a time with proto.scenario.step.add, .set, .move, .duplicate and .remove or whole with proto.scenario.set, and listed with proto.scenario.list (or design_context), which gives the deleted layers one still names under `missing`: ask which layer took its place, never go by the name, then proto.scenario.retarget {from, to}. An agent changes and removes only the scenarios it wrote. A step names its layer, so it passes even when something covers that layer: with `hitTest: true` every pointer step also says under `hit` whether a pointer would reach it, with the counts under `hitTest` (as simulate_prototype); a contradicted step is reported beside the passes, never hidden by them. The simulator's limits apply, and every result lists them (`notModelled`): no animation or timing, no scroll position, no drag direction, no device frame or responsive resizing, no pointer hit-testing, one trigger per gesture step, none of the player's own keys, no widgets. Where it and the app's player still differ (`knownDifferences`): {KNOWN}",
             ),
-            obj(json!({"id": string("One scenario's id, e.g. \"S1\" (default: every stored scenario)")}), &[]),
+            obj(
+                json!({
+                    "id": string("One scenario's id, e.g. \"S1\" (default: every stored scenario)"),
+                    "hitTest": boolean("Also say of every step made with the pointer whether a pointer would reach its layer (default false)"),
+                    "viewport": viewport_schema(),
+                }),
+                &[],
+            ),
+            true,
+        ),
+        tool(
+            "stress_prototype",
+            "Try other sizes and texts",
+            "Try the prototype at other screen sizes and with other texts, on copies: the document never changes (engine `proto.stress`). Every pair of a size and a kind of text is a cell; in each one the frames are resized as a responsive prototype resizes them, the stored scenarios are walked with every pointer step tested, and what shows on the way is measured: text cut off, texts over each other, words split over two lines, layers cut off, targets too small, steps a pointer can't make. Returns {designed: {width, problems}, cells: [{index, width, height?, text, kind: designed | adaptation (the same texts at another width) | exploratory (other texts), newProblems, scenarios: {run, failed}, pointerSteps}], problems: [{rule, severity, nodes, message, evidence, suggestion, cells: [indexes], where: {screen, scenario?, stepsTaken, area?}}] (what the size or the text caused, worst and most widespread first), more, atDesign (what the design has at its own size too), missingFonts, limits}. A mended width can break another, so propose the repair in `try`: [{command, params}] is made on a copy and the whole matrix runs again: `tried` says what it `mends`, what it `breaks` and `breaksNothing`. Make the edit only then, and never resize the person's frame just to look at a size. `images: true` adds a picture of the first problems, cut round the layer. No problems means these measurements found none; whether it reads well at a size is for a person looking at the picture.",
+            obj(
+                json!({
+                    "sizes": {"type": "array", "description": "The screens to try, at most 12: a width in px, or {width, height} for a short screen, like [320, 390, 430, {\"width\": 390, \"height\": 568}]", "items": {"anyOf": [{"type": "number"}, {"type": "object", "properties": {"width": {"type": "number"}, "height": {"type": "number"}}, "required": ["width"]}]}},
+                    "texts": {"type": "array", "description": "The texts to try, at most 8 (default [\"asIs\"]): asIs, long (each text 40% longer, labels twice as long), bigNumbers, unbroken (no place to break a line), empty, enlarged (200% text size), or your own as {name, set: {<text layer id>: <text>}}. Sizes times texts: at most 48", "items": {"anyOf": [{"type": "string", "enum": ["asIs", "long", "bigNumbers", "unbroken", "empty", "enlarged"]}, {"type": "object", "properties": {"name": {"type": "string"}, "set": {"type": "object"}}, "required": ["name", "set"]}]}},
+                    "scenarios": {"type": "array", "description": "The stored scenarios to walk, by id (default: all of them)", "items": {"type": "string"}},
+                    "screens": ids_schema("Frames to look at as they open, for screens no scenario shows"),
+                    "try": {"type": "array", "description": "A repair to test on a copy: commands as in batch (node.set, component and layout commands), at most 50", "items": {"type": "object", "properties": {"command": {"type": "string"}, "params": {"type": "object"}}, "required": ["command"]}},
+                    "images": boolean("Also return pictures of the first 3 problems as image content (default false)"),
+                }),
+                &["sizes"],
+            ),
+            true,
+        ),
+        tool(
+            "change_impact",
+            "What an edit would reach",
+            "Before editing something shared, list what uses it (engine `design.impact`); nothing changes. Name exactly one of `node` (a main component, a component set, or a layer inside a main component), `variable` or `style`. Returns {subject, total, uses: [{node, name, via: instance | copy | binding | style | interaction, screen, page, overrides?, kept?}], more, screens: [{id, name, uses}], through? (variables and styles that pass the value on), scenarios: [{id, name}] (run these again after the edit), kept?}. Give `fields` (the property groups you mean to change, such as [\"fills\"]) and each copy with a value of its own for one of them says `kept: true`: a person set that on purpose, so your edit won't show there; leave it. Tell the person what the edit reaches before you make it when it reaches screens they didn't ask about.",
+            obj(
+                json!({
+                    "node": id_schema("A main component, a component set, or a layer inside a main component"),
+                    "variable": id_schema("A variable: its id, `Collection/name`, or a name only one has"),
+                    "style": id_schema("A style: its id or name"),
+                    "fields": {"type": "array", "description": "With `node`: the property groups the edit would change (fills, strokes, characters, …)", "items": {"type": "string"}},
+                    "limit": int("Uses listed, 1 to 1000 (default 100)"),
+                    "offset": int("Uses to skip (default 0)"),
+                }),
+                &[],
+            ),
             true,
         ),
         tool(
@@ -991,11 +1096,16 @@ fn run_tool(b: &mut dyn Backend, name: &str, a: &Map<String, Value>, ctx: &mut C
         "select" => select(b, a, ctx),
         "export" => export(b, a),
         "screenshot" => screenshot(b, a),
-        "design_context" => Ok(exec(b, "design.get", json!({})).map(|v| ToolResult::json(&v))?),
+        "get_guide" => get_guide(a),
+        "design_context" => design_context(b, a),
         "check_design" => check_design(b, a, ctx),
-        "check_prototype" => Ok(exec(b, "proto.check", passed(a, &["page"])).map(|v| ToolResult::json(&v))?),
+        "check_prototype" => check_prototype(b, a),
         "simulate_prototype" => simulate_prototype(b, a),
-        "run_scenarios" => Ok(exec(b, "proto.scenario.run", passed(a, &["id"])).map(|v| ToolResult::json(&v))?),
+        "run_scenarios" => Ok(exec(b, "proto.scenario.run", passed(a, &["id", "hitTest", "viewport"])).map(|v| ToolResult::json(&v))?),
+        "stress_prototype" => stress_prototype(b, a),
+        "change_impact" => {
+            Ok(exec(b, "design.impact", passed(a, &["node", "variable", "style", "fields", "limit", "offset"])).map(|v| ToolResult::json(&v))?)
+        }
         "open_file" => open_file(b, a, ctx),
         "save_file" => save_file(b, a, ctx),
         "undo" => travel(b, a, "edit.undo", ctx),
@@ -1234,7 +1344,10 @@ fn get_capabilities(state: &mut ToolState, b: &mut dyn Backend) -> Outcome {
         "features": {
             "prototypeSimulator": has("proto.simulate"),
             "prototypeSnapshot": has("proto.snapshot"),
+            "pointerHitTest": has("proto.hitTest"),
             "scenarios": has("proto.scenario.run"),
+            "sizesAndTexts": has("proto.stress"),
+            "changeImpact": has("design.impact"),
             "flowCheck": has("proto.check"),
             "designContext": has("design.get"),
             "declaredStates": has("proto.state.list"),
@@ -1340,7 +1453,7 @@ fn run_command(b: &mut dyn Backend, a: &Map<String, Value>, ctx: &mut Ctx, befor
     {
         ctx.acted_on = before.and_then(|docs| docs.iter().find(|d| d.index == Some(i))).map(|d| d.id);
     }
-    let v = exec(b, cmd, conditional(a, params))?;
+    let mut v = exec(b, cmd, conditional(a, params))?;
     ctx.note(b);
     // A file opened, made or read again is the working document from here on (a reverted file is
     // the same document to the caller, under the id the engine gave it anew); the command's own
@@ -1350,6 +1463,16 @@ fn run_command(b: &mut dyn Backend, a: &Map<String, Value>, ctx: &mut Ctx, befor
     {
         ctx.moved = Some(id);
         ctx.changed = v.get("revision").and_then(Value::as_u64).map(|r| (id, r)).or(ctx.changed.filter(|(d, _)| *d == id));
+    }
+    // The picture of a preview is for looking at: it follows the facts as image content.
+    if cmd == "design.consolidate.preview"
+        && let Ok(bytes) = decode_data(&v)
+        && let Some(o) = v.as_object_mut()
+    {
+        o.remove("data");
+        let mut out = ToolResult::json(&v);
+        out.content.push(json!({"type": "image", "data": base64::engine::general_purpose::STANDARD.encode(&bytes), "mimeType": "image/png"}));
+        return Ok(out);
     }
     Ok(ToolResult::json(&v))
 }
@@ -1911,7 +2034,70 @@ fn flag(a: &Map<String, Value>, k: &str) -> Result<bool, Failure> {
 /// `check_design`: the design measured by its rules (`design.check`, passed through). With
 /// `record` the findings are stored too, and the result says which (`recorded`) and gives them as
 /// stored (`stored`), each with the id the commands that settle a finding take.
+/// `get_guide`: the prompts, for a client that doesn't show them.
+fn get_guide(a: &Map<String, Value>) -> Outcome {
+    let Some(name) = a.get("name").filter(|v| !v.is_null()) else {
+        if a.get("arguments").is_some_and(|v| !v.is_null()) {
+            return Err(Failure::param("arguments", "`arguments` goes with `name`"));
+        }
+        return Ok(ToolResult::json(&json!({"guides": crate::prompts::list()["prompts"], "note": "get_guide {name, arguments?} gives one in full"})));
+    };
+    let name = name.as_str().ok_or_else(|| Failure::param("name", "`name` must be the name of a guide"))?;
+    let got = crate::prompts::get(name, a.get("arguments").unwrap_or(&Value::Null)).map_err(|e| Failure::param("name", e))?;
+    let text = got.pointer("/messages/0/content/text").cloned().unwrap_or_default();
+    Ok(ToolResult::json(&json!({"name": name, "text": text})))
+}
+
+/// `design_context`: all of it, or one of [`CONTEXT_VIEWS`].
+fn design_context(b: &mut dyn Backend, a: &Map<String, Value>) -> Outcome {
+    let known = || CONTEXT_VIEWS.iter().map(|(v, _)| *v).collect::<Vec<_>>().join(", ");
+    let Some(view) = a.get("view").filter(|v| !v.is_null()) else {
+        if let Some(k) = a.iter().find(|(_, v)| !v.is_null()).map(|(k, _)| k) {
+            return Err(Failure::param(k, format!("`{k}` goes with `view` ({})", known())));
+        }
+        return Ok(exec(b, "design.get", json!({})).map(|v| ToolResult::json(&v))?);
+    };
+    let command = CONTEXT_VIEWS.iter().find(|(v, _)| view.as_str() == Some(v));
+    let (view, command) = command.ok_or_else(|| Failure::param("view", format!("`view` must be one of {}", known())))?;
+    let takes: &[&str] = match *view {
+        "waiting" => &["kind", "limit", "offset"],
+        "reusable" => &["kind", "query", "limit", "offset"],
+        "states" => &["frame", "missing"],
+        "evidence" => &["stale"],
+        "handover" => &["sections", "limit", "offset", "format"],
+        _ => &["since", "others", "limit", "offset"],
+    };
+    if let Some(k) = a.iter().filter(|(k, v)| *k != "view" && !v.is_null()).map(|(k, _)| k).find(|k| !takes.contains(&k.as_str())) {
+        return Err(Failure::param(k, format!("view `{view}` doesn't take `{k}` (it takes {})", takes.join(", "))));
+    }
+    Ok(exec(b, command, passed(a, takes)).map(|v| ToolResult::json(&v))?)
+}
+
+/// `check_prototype`: the page's flow, or whether a person can get to one layer.
+fn check_prototype(b: &mut dyn Backend, a: &Map<String, Value>) -> Outcome {
+    let given = |k: &&str| a.get(*k).is_some_and(|v| !v.is_null());
+    let with_reach = ["gesture", "start", "as", "viewport", "maxSteps"];
+    let Some(target) = a.get("reach").filter(|v| !v.is_null()) else {
+        if let Some(k) = with_reach.iter().find(|k| given(k)) {
+            return Err(Failure::param(k, format!("`{k}` goes with `reach` (a layer id)")));
+        }
+        return Ok(exec(b, "proto.check", passed(a, &["page"])).map(|v| ToolResult::json(&v))?);
+    };
+    if given(&"page") {
+        return Err(Failure::param("page", "`page` checks a page's flow; `reach` starts from `start`"));
+    }
+    let mut params = passed(a, &with_reach);
+    params["target"] = target.clone();
+    Ok(exec(b, "proto.reach", params).map(|v| ToolResult::json(&v))?)
+}
+
 fn check_design(b: &mut dyn Backend, a: &Map<String, Value>, ctx: &mut Ctx) -> Outcome {
+    if let Some(id) = a.get("reproduce").filter(|v| !v.is_null()) {
+        if let Some(k) = ["scope", "rules", "record", IF_REVISION].iter().find(|k| a.get(**k).is_some_and(|v| !v.is_null())) {
+            return Err(Failure::param(k, format!("`reproduce` answers about one stored finding and changes nothing: leave out `{k}`")));
+        }
+        return Ok(exec(b, "design.finding.reproduce", json!({"id": id})).map(|v| ToolResult::json(&v))?);
+    }
     let params = passed(a, &["scope", "rules"]);
     if !flag(a, "record")? {
         if a.get(IF_REVISION).is_some_and(|v| !v.is_null()) {
@@ -1950,7 +2136,7 @@ fn simulate_prototype(b: &mut dyn Backend, a: &Map<String, Value>) -> Outcome {
     if scale.is_some_and(|s| s <= 0.0) {
         return Err(Failure::param("scale", "`scale` must be above 0"));
     }
-    let mut run = exec(b, "proto.simulate", passed(a, &["start", "steps", "expect", "stopOnFailure"]))?;
+    let mut run = exec(b, "proto.simulate", passed(a, &["start", "steps", "expect", "stopOnFailure", "hitTest", "viewport"]))?;
     if !image {
         return Ok(ToolResult::json(&run));
     }
@@ -1987,6 +2173,71 @@ fn simulate_prototype(b: &mut dyn Backend, a: &Map<String, Value>) -> Outcome {
         result.content.push(json!({"type": "image", "data": base64::engine::general_purpose::STANDARD.encode(&bytes), "mimeType": "image/png"}));
     }
     Ok(result)
+}
+
+/// The problems `stress_prototype` pictures with `images`.
+const STRESS_IMAGES: usize = 3;
+
+/// `stress_prototype`: the prototype at other sizes and with other texts (`proto.stress`, passed
+/// through). With `images` the first problems are drawn too, each in the first cell that has it
+/// and cut round its layer; the JSON says which picture is which (`images`).
+fn stress_prototype(b: &mut dyn Backend, a: &Map<String, Value>) -> Outcome {
+    let images = flag(a, "images")?;
+    let mut run = exec(b, "proto.stress", passed(a, &["sizes", "texts", "scenarios", "screens", "try"]))?;
+    let mut pictures = Vec::new();
+    if images {
+        let problems = run.get("problems").and_then(Value::as_array).cloned().unwrap_or_default();
+        let stored = if problems.is_empty() { Value::Null } else { exec(b, "proto.scenario.list", json!({}))? };
+        let mut infos = Vec::new();
+        for (i, problem) in problems.iter().take(STRESS_IMAGES).enumerate() {
+            let drawn = stress_picture(a, &run, &stored, problem)
+                .ok_or_else(|| "its scenario is no longer stored".to_string())
+                .and_then(|params| exec(b, "proto.snapshot", params))
+                .and_then(|shot| decode_data(&shot).map(|bytes| (shot, bytes)));
+            infos.push(match drawn {
+                Ok((shot, bytes)) => {
+                    let (width, height) = png_info(&bytes);
+                    pictures
+                        .push(json!({"type": "image", "data": base64::engine::general_purpose::STANDARD.encode(&bytes), "mimeType": "image/png"}));
+                    json!({"problem": i, "cell": problem.pointer("/cells/0"), "around": shot.get("around"), "width": width, "height": height})
+                }
+                Err(why) => {
+                    b.take_error_detail();
+                    json!({"problem": i, "error": why})
+                }
+            });
+        }
+        if let Some(o) = run.as_object_mut() {
+            o.insert("images".into(), Value::Array(infos));
+        }
+    }
+    let mut out = ToolResult::json(&run);
+    out.content.append(&mut pictures);
+    Ok(out)
+}
+
+/// The `proto.snapshot` that shows `problem` of the stress run `run`: its scenario up to where it
+/// was seen, in the first cell that has it.
+fn stress_picture(a: &Map<String, Value>, run: &Value, stored: &Value, problem: &Value) -> Option<Value> {
+    let cell = run.get("cells")?.get(usize::try_from(problem.pointer("/cells/0")?.as_u64()?).ok()?)?;
+    let name = cell.get("text")?;
+    // A text of the caller's own goes back as it was given: the result only names it.
+    let given = a.get("texts").and_then(Value::as_array).and_then(|l| l.iter().find(|t| t.get("name") == Some(name)));
+    let mut params = json!({
+        "as": {"width": cell.get("width"), "text": given.unwrap_or(name)},
+        "around": problem.pointer("/nodes/0/id"),
+    });
+    let (start, steps) = match problem.pointer("/where/scenario") {
+        Some(id) => {
+            let scenario = stored.get("scenarios")?.as_array()?.iter().find(|s| s.get("id") == Some(id))?;
+            let taken = usize::try_from(problem.pointer("/where/stepsTaken")?.as_u64()?).ok()?;
+            (scenario.get("start")?.clone(), scenario.get("steps")?.as_array()?.iter().take(taken).cloned().collect())
+        }
+        None => (problem.pointer("/where/screen/id")?.clone(), Vec::new()),
+    };
+    params["start"] = start;
+    params["steps"] = Value::Array(steps);
+    Some(params)
 }
 
 /// `open_file`: the file opens in front and is the working document from here on (`moved`).

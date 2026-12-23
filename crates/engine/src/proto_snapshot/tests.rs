@@ -285,3 +285,20 @@ fn hostile_parameters_are_refused_or_run_without_a_crash() {
     }
     assert_eq!(untouched(&s), before);
 }
+
+/// A picture cut round one layer: on the screen, on an overlay where the player puts it, and a
+/// layer that isn't in the picture.
+#[test]
+fn a_picture_can_be_cut_round_a_layer() {
+    let Proto { mut s, home, details, open, next, close, .. } = proto();
+    let r = ex(&mut s, "proto.snapshot", json!({"start": home, "around": next, "scale": 2}));
+    // Next is at (20, 300), 100 x 40; the screen ends 20 px to its left.
+    assert_eq!((&r["around"], &r["width"], &r["height"]), (&json!([0.0, 260.0, 160.0, 120.0]), &json!(320), &json!(240)), "{r}");
+    // Menu (100 x 80) opens in the middle of the screen: Close in it, at (20, 20), is at (120, 180).
+    let r = ex(&mut s, "proto.snapshot", json!({"start": home, "steps": [{"click": open}], "around": close}));
+    assert_eq!(r["around"], json!([80.0, 140.0, 180.0, 120.0]), "{r}");
+    let img = picture(&r);
+    assert_eq!((rgb(&img, 30, 30), rgb(&img, 50, 50)), ((255, 0, 0), (255, 255, 255)), "the overlay, then the button on it");
+    let r = ex(&mut s, "proto.snapshot", json!({"start": home, "around": details}));
+    assert_eq!((&r["around"], &r["width"], &r["height"]), (&Value::Null, &json!(300), &json!(400)), "a layer of another screen: the whole picture");
+}
